@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% block title %}Сотрудники и роли — ARCH_CRM{% endblock %}
+{% block page_title %}Управление командой и ролями ({{ users|length }} чел.){% endblock %}
+
+{% block topbar_actions %}
+<button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createUserModal">
+    <i class="bi bi-person-plus-fill"></i> Добавить сотрудника
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="crm-card p-3 mb-3">
+    <form method="GET" class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label small text-muted mb-1">Поиск сотрудника</label>
+            <input type="text" name="q" class="form-control form-control-sm" value="{{ search_q }}" placeholder="ФИО, логин или email...">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small text-muted mb-1">Отдел</label>
+            <select name="department" class="form-select form-select-sm">
+                <option value="">Все отделы</option>
+                {% for d in departments %}
+                <option value="{{ d }}" {% if dept_filter == d %}selected{% endif %}>{{ d }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small text-muted mb-1">Роль</label>
+            <select name="role" class="form-select form-select-sm">
+                <option value="">Все роли</option>
+                <option value="admin" {% if role_filter == 'admin' %}selected{% endif %}>Администратор</option>
+                <option value="manager" {% if role_filter == 'manager' %}selected{% endif %}>Руководитель</option>
+                <option value="employee" {% if role_filter == 'employee' %}selected{% endif %}>Сотрудник</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Найти</button>
+            <a href="{{ url_for('admin_users') }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-x-lg"></i></a>
+        </div>
+    </form>
+</div>
+
+<div class="crm-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Сотрудник</th>
+                    <th>Логин / Email</th>
+                    <th>Отдел и должность</th>
+                    <th>Роль в системе</th>
+                    <th>Статус</th>
+                    <th class="text-end">Управление</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in users %}
+                <tr class="{% if not u.is_active_user %}table-secondary opacity-75{% endif %}">
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="avatar-circle" style="{{ u.avatar_style }}">{{ u.initials }}</span>
+                            <span class="fw-semibold">{{ u.full_name }}</span>
+                        </div>
+                    </td>
+                    <td>
+                        <div><code>{{ u.username }}</code></div>
+                        <div class="text-muted" style="font-size: 0.76rem;">{{ u.email }}</div>
+                    </td>
+                    <td>
+                        <div class="fw-semibold">{{ u.department }}</div>
+                        <div class="text-muted" style="font-size: 0.76rem;">{{ u.position }}</div>
+                    </td>
+                    <td>
+                        <span class="badge {% if u.role == 'admin' %}bg-danger{% elif u.role == 'manager' %}bg-primary{% else %}bg-secondary{% endif %}">
+                            {{ u.role_label }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if u.is_active_user %}
+                        <span class="badge bg-success-subtle text-success border border-success-subtle">Активен</span>
+                        {% else %}
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Заблокирован</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editUserModal{{ u.id }}">
+                            <i class="bi bi-shield-lock"></i> Роль / Данные
+                        </button>
+                        {% if u.id != current_user.id %}
+                        <form method="POST" action="{{ url_for('admin_user_toggle', user_id=u.id) }}" class="d-inline">
+                            <button type="submit" class="btn btn-sm {% if u.is_active_user %}btn-outline-danger{% else %}btn-outline-success{% endif %}" title="Активировать / Заблокировать">
+                                <i class="bi {% if u.is_active_user %}bi-person-slash{% else %}bi-person-check{% endif %}"></i>
+                            </button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Модальные окна изменения ролей -->
+{% for u in users %}
+<div class="modal fade" id="editUserModal{{ u.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('admin_user_role', user_id=u.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Настройка доступа: {{ u.full_name }}</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Роль в CRM</label>
+                    <select name="role" class="form-select">
+                        <option value="employee" {% if u.role == 'employee' %}selected{% endif %}>Сотрудник (работа с задачами и календарём)</option>
+                        <option value="manager" {% if u.role == 'manager' %}selected{% endif %}>Руководитель (управление проектами и постановка задач)</option>
+                        <option value="admin" {% if u.role == 'admin' %}selected{% endif %}>Администратор (полный доступ + управление пользователями)</option>
+                    </select>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Отдел</label>
+                        <input type="text" name="department" class="form-control" value="{{ u.department }}">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Должность</label>
+                        <input type="text" name="position" class="form-control" value="{{ u.position }}">
+                    </div>
+                </div>
+                <div>
+                    <label class="form-label small fw-semibold">Сброс пароля (оставьте пустым, если не меняете)</label>
+                    <input type="password" name="new_password" class="form-control" placeholder="Новый пароль">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Сохранить права</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+
+<!-- Модальное окно добавления сотрудника -->
+<div class="modal fade" id="createUserModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('admin_user_create') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Новый сотрудник</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">ФИО *</label>
+                    <input type="text" name="full_name" class="form-control" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Логин *</label>
+                        <input type="text" name="username" class="form-control" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Email *</label>
+                        <input type="email" name="email" class="form-control" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Отдел</label>
+                        <input type="text" name="department" class="form-control" value="Разработка">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Должность</label>
+                        <input type="text" name="position" class="form-control" value="Специалист">
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Роль *</label>
+                        <select name="role" class="form-select">
+                            <option value="employee" selected>Сотрудник</option>
+                            <option value="manager">Руководитель</option>
+                            <option value="admin">Администратор</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Пароль *</label>
+                        <input type="password" name="password" class="form-control" value="user123" required>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Создать сотрудника</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

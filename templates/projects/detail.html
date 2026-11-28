@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+{% block title %}{{ project.code }} · {{ project.title }} — ARCH_CRM{% endblock %}
+{% block page_title %}{{ project.code }} · {{ project.title }}{% endblock %}
+{% block live_page_label %}Проект {{ project.code }}{% endblock %}
+
+{% block topbar_actions %}
+<div class="d-flex gap-2">
+    <a href="{{ url_for('tasks_list', view='gantt', project_id=project.id) }}" class="btn btn-outline-primary btn-sm">
+        <i class="bi bi-bar-chart-steps"></i> Гант проекта
+    </a>
+    <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addProjectTaskModal">
+        <i class="bi bi-plus-lg"></i> Задача в проект
+    </button>
+    {% if current_user.can_manage_projects %}
+    <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#editProjectModal">
+        <i class="bi bi-gear"></i> Настройки
+    </button>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <div class="col-lg-8">
+        <div class="crm-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="badge bg-{{ project.status_badge }}">{{ project.status_label }}</span>
+                <span class="text-muted small">Заказчик:
+                    {% if project.client_record %}
+                    <a href="{{ url_for('client_detail', client_id=project.client_record.id) }}" class="fw-bold text-decoration-none">{{ project.client_name }}</a>
+                    {% else %}
+                    <strong>{{ project.client_name }}</strong>
+                    {% endif %}
+                </span>
+            </div>
+            <p class="text-muted small mb-3">{{ project.description or 'Описание проекта не указано.' }}</p>
+            <div class="row g-2 text-center bg-light rounded p-2 small">
+                <div class="col-3 border-end">
+                    <div class="text-muted">Руководитель</div>
+                    <div class="fw-bold">{{ project.manager.full_name }}</div>
+                </div>
+                <div class="col-3 border-end">
+                    <div class="text-muted">Начало и конец проекта</div>
+                    <div class="fw-bold">{{ project.start_date.strftime('%d.%m') }} — {{ project.end_date.strftime('%d.%m.%Y') }}</div>
+                </div>
+                <div class="col-3 border-end">
+                    <div class="text-muted">Бюджет</div>
+                    <div class="fw-bold">{{ "{:,.0f}".format(project.budget).replace(",", " ") }} ₽</div>
+                </div>
+                <div class="col-3">
+                    <div class="text-muted">Прогресс</div>
+                    <div class="fw-bold text-primary">{{ project.progress }}%</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="crm-card p-3 h-100">
+            <h6 class="fw-bold mb-2">Команда проекта ({{ project.members|length }})</h6>
+            <div class="d-flex flex-column gap-2" style="max-height: 185px; overflow-y: auto;">
+                {% for m in project.members %}
+                <div class="d-flex align-items-center gap-2 small">
+                    <span class="avatar-circle" style="width: 28px; height: 28px; font-size: 0.7rem; {{ m.avatar_style }}">{{ m.initials }}</span>
+                    <div class="overflow-hidden">
+                        <div class="fw-semibold text-truncate">{{ m.full_name }}</div>
+                        <div class="text-muted text-truncate" style="font-size: 0.72rem;">{{ m.position }}</div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Задачи проекта -->
+<div class="crm-card overflow-hidden">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0">Задачи проекта ({{ tasks|length }})</h6>
+        <a href="{{ url_for('tasks_list', view='kanban', project_id=project.id) }}" class="btn btn-sm btn-outline-primary">
+            Открыть в Канбане
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small inline-edit-table">
+            <thead class="table-light">
+                <tr>
+                    <th style="width: 56px;">ID</th>
+                    <th style="min-width: 220px;">Задача</th>
+                    <th style="min-width: 215px;">Исполнитель</th>
+                    <th style="width: 132px;">Приоритет</th>
+                    <th style="width: 142px;">Статус</th>
+                    <th style="width: 132px;">Прогресс</th>
+                    <th style="width: 142px;">Дата начала</th>
+                    <th style="width: 142px;">Срок сдачи</th>
+                    <th class="text-end" style="width: 170px;">Задача</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in tasks %}
+                <tr data-task-id="{{ t.id }}" class="js-inline-task-row">
+                    <td class="text-muted fw-medium">
+                        <a href="#" class="text-muted text-decoration-none" data-open-task="{{ t.id }}" title="Открыть задачу">#{{ t.id }}</a>
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-start gap-1">
+                            <div class="inline-title-wrap flex-grow-1">
+                                <span class="fw-semibold text-dark task-title-open-link js-inline-title-display"
+                                      data-open-task="{{ t.id }}"
+                                      tabindex="0"
+                                      role="button"
+                                      title="Нажмите, чтобы открыть задачу (даты, проект, подзадачи, чат)">{{ t.title }}</span>
+                            </div>
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle js-blocked-badge {% if not t.is_blocked %}d-none{% endif %}" title="Ожидает завершения предшествующей задачи">
+                                <i class="bi bi-lock-fill"></i> Ожидает
+                            </span>
+                        </div>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm inline-select-subtle js-inline-field js-avatar-select" data-field="assignee_id" data-select-variant="inline" aria-label="Исполнитель">
+                            {% for u in users %}
+                            <option value="{{ u.id }}"
+                                    data-initials="{{ u.initials }}"
+                                    data-avatar-bg="{{ u.avatar_bg }}"
+                                    data-avatar-fg="{{ u.avatar_fg }}"
+                                    data-subtitle="{{ u.position }} · {{ u.department }}{% if not u.is_active_user %} (неактивен){% endif %}"
+                                    {% if t.assignee_id == u.id %}selected{% endif %}>{{ u.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm inline-pill-select priority-{{ t.priority }} js-inline-field js-inline-priority" data-field="priority" aria-label="Приоритет">
+                            <option value="low" {% if t.priority == 'low' %}selected{% endif %}>Низкий</option>
+                            <option value="medium" {% if t.priority == 'medium' %}selected{% endif %}>Средний</option>
+                            <option value="high" {% if t.priority == 'high' %}selected{% endif %}>Высокий</option>
+                            <option value="critical" {% if t.priority == 'critical' %}selected{% endif %}>Критический</option>
+                        </select>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm inline-pill-select status-{{ t.status }} js-inline-field js-inline-status" data-field="status" aria-label="Статус">
+                            <option value="new" {% if t.status == 'new' %}selected{% endif %}>Новая</option>
+                            <option value="in_progress" {% if t.status == 'in_progress' %}selected{% endif %}>В работе</option>
+                            <option value="review" {% if t.status == 'review' %}selected{% endif %}>На проверке</option>
+                            <option value="done" {% if t.status == 'done' %}selected{% endif %}>Завершена</option>
+                        </select>
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <input type="range" class="form-range crm-progress-range inline-progress-range js-inline-progress" min="0" max="100" step="5" value="{{ t.progress }}" style="--progress-pct: {{ t.progress }}%; --progress-fill-color: {% if t.progress >= 100 %}#16a34a{% elif t.progress <= 0 %}#64748b{% elif t.progress < 35 %}#f59e0b{% else %}#2563eb{% endif %};" aria-label="Прогресс выполнения">
+                            <span class="text-muted fw-semibold js-inline-progress-label" style="min-width: 34px; text-align: right;">{{ t.progress }}%</span>
+                        </div>
+                    </td>
+                    <td>
+                        <input type="date" class="form-control form-control-sm inline-date-input js-inline-date"
+                               data-field="start_date" value="{{ t.start_date.isoformat() }}" aria-label="Начало проекта">
+                    </td>
+                    <td>
+                        <input type="date" class="form-control form-control-sm inline-date-input js-inline-date {% if t.is_overdue %}is-overdue{% endif %}"
+                               data-field="due_date" value="{{ t.due_date.isoformat() }}" min="{{ t.start_date.isoformat() }}" aria-label="Конец проекта">
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
+                                data-open-task="{{ t.id }}"
+                                title="Открыть задачу: редактирование, подзадачи и чат">
+                            <i class="bi bi-pencil-square"></i>
+                            <span>Открыть</span>
+                            <span class="badge bg-primary-subtle text-primary rounded-pill ms-1" style="font-size: 0.68rem;">
+                                <i class="bi bi-check2-square"></i> <span class="js-collab-chk-count" data-task-id="{{ t.id }}">{{ t.checklist_stats.done }}/{{ t.checklist_stats.total }}</span>
+                                ·
+                                <i class="bi bi-chat-dots"></i> <span class="js-collab-cmt-count" data-task-id="{{ t.id }}">{{ t.comments_count }}</span>
+                            </span>
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">В этом проекте пока нет задач.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Единое окно задачи подключается глобально из base.html (#taskCollabModal) -->
+
+<!-- Модальное окно создания задачи в проект -->
+<div class="modal fade" id="addProjectTaskModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('task_create') }}" class="modal-content js-task-form">
+            <input type="hidden" name="return_to" value="{{ request.full_path }}">
+            <input type="hidden" name="project_id" value="{{ project.id }}">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Новая задача в проект {{ project.code }}</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Название *</label>
+                    <input type="text" name="title" class="form-control" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Описание</label>
+                    <textarea name="description" class="form-control" rows="2"></textarea>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Исполнитель</label>
+                        <select name="assignee_id" class="form-select js-avatar-select" aria-label="Исполнитель">
+                            {% for u in users if u.is_active_user %}
+                            <option value="{{ u.id }}"
+                                    data-initials="{{ u.initials }}"
+                                    data-avatar-bg="{{ u.avatar_bg }}"
+                                    data-avatar-fg="{{ u.avatar_fg }}"
+                                    data-subtitle="{{ u.position }} · {{ u.department }}"
+                                    {% if u.id == current_user.id %}selected{% endif %}>{{ u.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Приоритет</label>
+                        <select name="priority" class="form-select">
+                            <option value="low">Низкий</option>
+                            <option value="medium" selected>Средний</option>
+                            <option value="high">Высокий</option>
+                            <option value="critical">Критический</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Начало проекта</label>
+                        <input type="date" name="start_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Конец проекта</label>
+                        <input type="date" name="due_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Создать задачу</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if current_user.can_manage_projects %}
+<!-- Модальное окно редактирования проекта -->
+<div class="modal fade" id="editProjectModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('project_edit', project_id=project.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Редактирование проекта {{ project.code }}</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Название</label>
+                    <input type="text" name="title" class="form-control" value="{{ project.title }}" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Заказчик</label>
+                        <input type="text" name="client_name" class="form-control" value="{{ project.client_name }}">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Руководитель проекта</label>
+                        <select name="manager_id" class="form-select js-avatar-select" aria-label="Руководитель проекта">
+                            {% for u in users %}
+                            <option value="{{ u.id }}"
+                                    data-initials="{{ u.initials }}"
+                                    data-avatar-bg="{{ u.avatar_bg }}"
+                                    data-avatar-fg="{{ u.avatar_fg }}"
+                                    data-subtitle="{{ u.position }} · {{ u.department }}"
+                                    {% if project.manager_id == u.id %}selected{% endif %}>{{ u.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Описание</label>
+                    <textarea name="description" class="form-control" rows="2">{{ project.description }}</textarea>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Статус</label>
+                        <select name="status" class="form-select">
+                            <option value="planning" {% if project.status == 'planning' %}selected{% endif %}>Планирование</option>
+                            <option value="active" {% if project.status == 'active' %}selected{% endif %}>В работе</option>
+                            <option value="on_hold" {% if project.status == 'on_hold' %}selected{% endif %}>На паузе</option>
+                            <option value="completed" {% if project.status == 'completed' %}selected{% endif %}>Завершён</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Бюджет (₽)</label>
+                        <input type="number" name="budget" class="form-control" value="{{ project.budget|int }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Старт</label>
+                        <input type="date" name="start_date" class="form-control" value="{{ project.start_date.isoformat() }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Конец проекта</label>
+                        <input type="date" name="end_date" class="form-control" value="{{ project.end_date.isoformat() }}">
+                    </div>
+                </div>
+                <div class="js-member-picker">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-semibold mb-0">Команда проекта</label>
+                        <span class="badge bg-primary-subtle text-primary js-member-count">0 выбр.</span>
+                    </div>
+                    <input type="text" class="form-control form-control-sm mb-2 js-member-search" placeholder="Быстрый поиск сотрудника...">
+                    <div class="member-checklist">
+                        {% for u in users %}
+                        <label class="member-checklist-item small js-member-item" data-search="{{ u.full_name }} {{ u.department }} {{ u.position }}">
+                            <input class="form-check-input mt-0" type="checkbox" name="member_ids" value="{{ u.id }}" {% if u in project.members %}checked{% endif %}>
+                            <span class="avatar-circle" style="width: 24px; height: 24px; font-size: 0.65rem; {{ u.avatar_style }}">{{ u.initials }}</span>
+                            <span class="fw-medium">{{ u.full_name }}</span>
+                            <span class="text-muted ms-auto" style="font-size: 0.74rem;">{{ u.department }} · {{ u.position }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <button type="submit" form="deleteProjectForm" class="btn btn-outline-danger btn-sm">Удалить проект</button>
+                <div>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                    <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
+                </div>
+            </div>
+        </form>
+        <form id="deleteProjectForm" method="POST" action="{{ url_for('project_delete', project_id=project.id) }}" onsubmit="return confirm('Удалить проект и все его задачи?');"></form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

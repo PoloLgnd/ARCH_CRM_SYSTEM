@@ -1,0 +1,438 @@
+{% extends "base.html" %}
+{% block title %}Дэшборд задач — ARCH_CRM
+<!-- Коммерческий блок: Воронка сделок и база заказчиков бюро -->
+<div class="row g-3 mt-1">
+    <div class="col-lg-4">
+        <div class="crm-card p-3 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-briefcase text-primary me-1"></i> Коммерция и клиенты</h6>
+                    <a href="{{ url_for('clients_list') }}" class="small text-decoration-none">Клиенты →</a>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <div class="bg-light rounded p-2 px-3">
+                            <div class="text-muted" style="font-size: 0.74rem;">Заказчики в базе</div>
+                            <div class="fs-4 fw-bold text-dark">{{ active_clients_count | default(0) }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="bg-light rounded p-2 px-3">
+                            <div class="text-muted" style="font-size: 0.74rem;">Сделок в работе</div>
+                            <div class="fs-4 fw-bold text-primary">{{ active_deals_count | default(0) }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="bg-light rounded p-2 px-3">
+                            <div class="text-muted" style="font-size: 0.74rem;">Портфель в воронке</div>
+                            <div class="fw-bold text-dark small">{{ "{:,.0f}".format(pipeline_amount | default(0)).replace(",", " ") }} ₽</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="bg-light rounded p-2 px-3">
+                            <div class="text-muted" style="font-size: 0.74rem;">Подписано договоров</div>
+                            <div class="fw-bold text-success small">{{ "{:,.0f}".format(won_deals_amount | default(0)).replace(",", " ") }} ₽</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex gap-2">
+                <a href="{{ url_for('deals_list') }}" class="btn btn-primary btn-sm flex-grow-1">
+                    <i class="bi bi-kanban me-1"></i>Воронка сделок
+                </a>
+                <a href="{{ url_for('clients_list') }}" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-building me-1"></i>База клиентов
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        <div class="crm-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0"><i class="bi bi-funnel text-primary me-1"></i> Ближайшие сделки в работе</h6>
+                <a href="{{ url_for('deals_list') }}" class="small text-decoration-none">Все сделки →</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Сделка / Объект</th>
+                            <th>Заказчик</th>
+                            <th>Этап</th>
+                            <th class="text-end">Бюджет</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for d in recent_deals | default([]) %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('deal_detail', deal_id=d.id) }}" class="fw-semibold text-dark text-decoration-none">
+                                    {{ d.code }} · {{ d.title }}
+                                </a>
+                                <div class="text-muted" style="font-size: 0.74rem;">{{ d.object_type }}{% if d.area_sqm %} · {{ "{:,.0f}".format(d.area_sqm).replace(",", " ") }} м²{% endif %}</div>
+                            </td>
+                            <td>
+                                {% if d.client %}
+                                <a href="{{ url_for('client_detail', client_id=d.client.id) }}" class="text-decoration-none">{{ d.client.name }}</a>
+                                {% else %}—{% endif %}
+                            </td>
+                            <td><span class="badge bg-{{ d.stage_badge }}">{{ d.stage_label }}</span></td>
+                            <td class="text-end fw-semibold text-nowrap">{{ "{:,.0f}".format(d.amount or 0).replace(",", " ") }} ₽</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="4" class="text-center text-muted py-3">Активных сделок в воронке пока нет</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+{% block page_title %}Дэшборд задач и эффективности{% endblock %}
+{% block live_page_label %}Дэшборд{% endblock %}
+
+{% block topbar_actions %}
+<div class="btn-group btn-group-sm" role="group">
+    <a href="{{ url_for('dashboard', scope='all') }}" class="btn {% if scope == 'all' %}btn-primary{% else %}btn-outline-primary{% endif %}">
+        Вся компания ({{ staff_count }} чел.)
+    </a>
+    <a href="{{ url_for('dashboard', scope='my') }}" class="btn {% if scope == 'my' %}btn-primary{% else %}btn-outline-primary{% endif %}">
+        Мои задачи
+    </a>
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- KPI Карточки -->
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Всего задач</div>
+                <div class="fs-3 fw-bold mt-1" id="kpiTotalTasks">{{ total_tasks }}</div>
+                <div class="small text-muted" id="kpiNewCount">Новых: {{ new_count }}</div>
+            </div>
+            <div class="kpi-icon bg-primary bg-opacity-10 text-primary">
+                <i class="bi bi-list-task"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">В работе / На проверке</div>
+                <div class="fs-3 fw-bold mt-1 text-primary" id="kpiActiveCount">{{ in_progress_count + review_count }}</div>
+                <div class="small text-muted" id="kpiReviewCount">На проверке: {{ review_count }}</div>
+            </div>
+            <div class="kpi-icon bg-info bg-opacity-10 text-info">
+                <i class="bi bi-lightning-charge"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Завершено</div>
+                <div class="fs-3 fw-bold mt-1 text-success" id="kpiDoneCount">{{ done_count }}</div>
+                <div class="small text-success" id="kpiDonePct">
+                    {% if total_tasks > 0 %}{{ ((done_count / total_tasks) * 100) | round | int }}% выполнено{% else %}0%{% endif %}
+                </div>
+            </div>
+            <div class="kpi-icon bg-success bg-opacity-10 text-success">
+                <i class="bi bi-check-circle"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Просрочено</div>
+                <div class="fs-3 fw-bold mt-1 text-danger" id="kpiOverdueCount">{{ overdue_count }}</div>
+                <div class="small text-muted">Требуют внимания</div>
+            </div>
+            <div class="kpi-icon bg-danger bg-opacity-10 text-danger">
+                <i class="bi bi-exclamation-triangle"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Графики аналитики -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-4">
+        <div class="crm-card p-3 h-100">
+            <h6 class="fw-bold mb-3">Распределение задач по статусам</h6>
+            <div style="height: 260px; position: relative;">
+                <canvas id="statusChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="crm-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0">Загрузка команды (активные и завершённые задачи)</h6>
+                <a href="{{ url_for('tasks_list', view='gantt') }}" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-bar-chart-steps"></i> Открыть Гант
+                </a>
+            </div>
+            <div style="height: 260px; position: relative;">
+                <canvas id="workloadChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Нижний ряд: Ближайшие дедлайны и Проекты -->
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="crm-card p-3">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0">Ближайшие дедлайны задач</h6>
+                <a href="{{ url_for('tasks_list') }}" class="small text-decoration-none">Все задачи →</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Задача</th>
+                            <th>Исполнитель</th>
+                            <th>Срок</th>
+                            <th>Статус</th>
+                        </tr>
+                    </thead>
+                    <tbody id="upcomingTasksTbody">
+                        {% for t in upcoming_tasks %}
+                        <tr data-open-task="{{ t.id }}" style="cursor: pointer;" title="Нажмите, чтобы открыть задачу">
+                            <td>
+                                <a href="#" data-open-task="{{ t.id }}" class="fw-semibold text-dark text-decoration-none d-block task-title-open-link">
+                                    {{ t.title }}
+                                </a>
+                                <div class="d-flex align-items-center gap-2 flex-wrap" style="font-size: 0.75rem;">
+                                    {% if t.project %}
+                                    <span class="text-muted">{{ t.project.code }} · {{ t.project.title }}</span>
+                                    {% endif %}
+                                    <span class="text-muted">
+                                        <i class="bi bi-check2-square"></i> <span class="js-collab-chk-count" data-task-id="{{ t.id }}">{{ t.checklist_stats.done }}/{{ t.checklist_stats.total }}</span>
+                                        · <i class="bi bi-chat-dots"></i> <span class="js-collab-cmt-count" data-task-id="{{ t.id }}">{{ t.comments_count }}</span>
+                                    </span>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="avatar-circle" style="width: 24px; height: 24px; font-size: 0.65rem; {{ t.assignee.avatar_style }}">{{ t.assignee.initials }}</span>
+                                    <span>{{ t.assignee.full_name }}</span>
+                                </div>
+                            </td>
+                            <td class="{% if t.is_overdue %}text-danger fw-bold{% endif %}">
+                                {{ t.due_date.strftime('%d.%m.%Y') }}
+                            </td>
+                            <td><span class="badge bg-{{ t.status_badge }}">{{ t.status_label }}</span></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="4" class="text-center text-muted py-3">Активных задач нет</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="crm-card p-3">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0">Прогресс активных проектов</h6>
+                <a href="{{ url_for('projects_list') }}" class="small text-decoration-none">Все проекты →</a>
+            </div>
+            <div class="d-flex flex-column gap-3" id="activeProjectsList">
+                {% for p in active_projects %}
+                <div class="border rounded p-2 px-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <a href="{{ url_for('project_detail', project_id=p.id) }}" class="fw-semibold text-dark text-decoration-none small">
+                            <span class="badge bg-light text-dark border me-1">{{ p.code }}</span> {{ p.title }}
+                        </a>
+                        <span class="small fw-bold text-primary">{{ p.progress }}%</span>
+                    </div>
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar" style="width: {{ p.progress }}%;"></div>
+                    </div>
+                    <div class="d-flex justify-content-between text-muted mt-1" style="font-size: 0.75rem;">
+                        <span>РП: {{ p.manager.full_name }}</span>
+                        <span>Дедлайн: {{ p.end_date.strftime('%d.%m.%Y') }}</span>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+let statusChartInstance = null;
+let workloadChartInstance = null;
+const dashboardScope = {{ scope | tojson }};
+
+const statusCtx = document.getElementById('statusChart');
+if (statusCtx) {
+    statusChartInstance = new Chart(statusCtx, {
+        type: 'doughnut',
+        data: {
+            labels: ['Новые', 'В работе', 'На проверке', 'Завершены'],
+            datasets: [{
+                data: [{{ new_count }}, {{ in_progress_count }}, {{ review_count }}, {{ done_count }}],
+                backgroundColor: ['#64748b', '#2563eb', '#f59e0b', '#16a34a'],
+                borderWidth: 2
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom' } }
+        }
+    });
+}
+
+const workloadCtx = document.getElementById('workloadChart');
+if (workloadCtx) {
+    workloadChartInstance = new Chart(workloadCtx, {
+        type: 'bar',
+        data: {
+            labels: {{ workload_labels | tojson }},
+            datasets: [
+                {
+                    label: 'Активные задачи',
+                    data: {{ workload_active | tojson }},
+                    backgroundColor: '#2563eb',
+                    borderRadius: 4
+                },
+                {
+                    label: 'Завершённые',
+                    data: {{ workload_done | tojson }},
+                    backgroundColor: '#16a34a',
+                    borderRadius: 4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: { stacked: true },
+                y: { stacked: true, beginAtZero: true, ticks: { stepSize: 1 } }
+            },
+            plugins: { legend: { position: 'bottom' } }
+        }
+    });
+}
+
+function escapeDashHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str ?? '';
+    return div.innerHTML;
+}
+
+window.onLiveDashboardEvent = async function() {
+    try {
+        const resp = await fetch(`/api/dashboard/summary?scope=${encodeURIComponent(dashboardScope)}`, {
+            credentials: 'same-origin'
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data.ok) return;
+
+        const elTotal = document.getElementById('kpiTotalTasks');
+        const elNew = document.getElementById('kpiNewCount');
+        const elActive = document.getElementById('kpiActiveCount');
+        const elReview = document.getElementById('kpiReviewCount');
+        const elDone = document.getElementById('kpiDoneCount');
+        const elDonePct = document.getElementById('kpiDonePct');
+        const elOverdue = document.getElementById('kpiOverdueCount');
+
+        if (elTotal) elTotal.textContent = String(data.total_tasks);
+        if (elNew) elNew.textContent = `Новых: ${data.new_count}`;
+        if (elActive) elActive.textContent = String(data.in_progress_count + data.review_count);
+        if (elReview) elReview.textContent = `На проверке: ${data.review_count}`;
+        if (elDone) elDone.textContent = String(data.done_count);
+        if (elDonePct) elDonePct.textContent = data.total_tasks > 0 ? `${data.done_pct}% выполнено` : '0%';
+        if (elOverdue) elOverdue.textContent = String(data.overdue_count);
+
+        if (statusChartInstance) {
+            statusChartInstance.data.datasets[0].data = [
+                data.new_count,
+                data.in_progress_count,
+                data.review_count,
+                data.done_count
+            ];
+            statusChartInstance.update();
+        }
+
+        if (workloadChartInstance && Array.isArray(data.workload_labels)) {
+            workloadChartInstance.data.labels = data.workload_labels;
+            workloadChartInstance.data.datasets[0].data = data.workload_active;
+            workloadChartInstance.data.datasets[1].data = data.workload_done;
+            workloadChartInstance.update();
+        }
+
+        const tbody = document.getElementById('upcomingTasksTbody');
+        if (tbody && Array.isArray(data.upcoming_tasks)) {
+            if (data.upcoming_tasks.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">Активных задач нет</td></tr>';
+            } else {
+                tbody.innerHTML = data.upcoming_tasks.map(t => `
+                    <tr data-open-task="${t.id}" style="cursor: pointer;" title="Нажмите, чтобы открыть задачу">
+                        <td>
+                            <a href="#" data-open-task="${t.id}" class="fw-semibold text-dark text-decoration-none d-block task-title-open-link">
+                                ${escapeDashHtml(t.title)}
+                            </a>
+                            <div class="d-flex align-items-center gap-2 flex-wrap" style="font-size: 0.75rem;">
+                                ${t.project_code ? `<span class="text-muted">${escapeDashHtml(t.project_code)} · ${escapeDashHtml(t.project_title)}</span>` : ''}
+                                <span class="text-muted">
+                                    <i class="bi bi-check2-square"></i> <span class="js-collab-chk-count" data-task-id="${t.id}">${Number(t.checklist_done || 0)}/${Number(t.checklist_total || 0)}</span>
+                                    · <i class="bi bi-chat-dots"></i> <span class="js-collab-cmt-count" data-task-id="${t.id}">${Number(t.comments_count || 0)}</span>
+                                </span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="avatar-circle" style="width: 24px; height: 24px; font-size: 0.65rem; ${escapeDashHtml(t.assignee_avatar_style)}">${escapeDashHtml(t.assignee_initials)}</span>
+                                <span>${escapeDashHtml(t.assignee_name)}</span>
+                            </div>
+                        </td>
+                        <td class="${t.is_overdue ? 'text-danger fw-bold' : ''}">
+                            ${escapeDashHtml(t.due_date_fmt)}
+                        </td>
+                        <td><span class="badge bg-${escapeDashHtml(t.status_badge)}">${escapeDashHtml(t.status_label)}</span></td>
+                    </tr>
+                `).join('');
+            }
+        }
+
+        const projList = document.getElementById('activeProjectsList');
+        if (projList && Array.isArray(data.active_projects)) {
+            projList.innerHTML = data.active_projects.map(p => `
+                <div class="border rounded p-2 px-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <a href="/projects/${p.id}" class="fw-semibold text-dark text-decoration-none small">
+                            <span class="badge bg-light text-dark border me-1">${escapeDashHtml(p.code)}</span> ${escapeDashHtml(p.title)}
+                        </a>
+                        <span class="small fw-bold text-primary">${p.progress}%</span>
+                    </div>
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar" style="width: ${p.progress}%;"></div>
+                    </div>
+                    <div class="d-flex justify-content-between text-muted mt-1" style="font-size: 0.75rem;">
+                        <span>РП: ${escapeDashHtml(p.manager_name)}</span>
+                        <span>Дедлайн: ${escapeDashHtml(p.end_date_fmt)}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+    } catch (_) {}
+};
+</script>
+{% endblock %}

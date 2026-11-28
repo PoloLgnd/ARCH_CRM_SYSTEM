@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Мой профиль — ARCH_CRM{% endblock %}
+{% block page_title %}Профиль сотрудника{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="crm-card p-4">
+            <h6 class="fw-bold mb-3">Личные данные</h6>
+            <form method="POST">
+                <input type="hidden" name="action" value="update_info">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">ФИО</label>
+                    <input type="text" name="full_name" class="form-control" value="{{ current_user.full_name }}" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Отдел</label>
+                    <input type="text" name="department" class="form-control" value="{{ current_user.department }}">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Должность</label>
+                    <input type="text" name="position" class="form-control" value="{{ current_user.position }}">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Роль в системе</label>
+                    <input type="text" class="form-control bg-light" value="{{ current_user.role_label }}" disabled>
+                </div>
+                <button type="submit" class="btn btn-primary">Сохранить изменения</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="crm-card p-4">
+            <h6 class="fw-bold mb-3">Смена пароля</h6>
+            <form method="POST">
+                <input type="hidden" name="action" value="change_password">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Текущий пароль</label>
+                    <input type="password" name="old_password" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Новый пароль</label>
+                    <input type="password" name="new_password" class="form-control" required>
+                </div>
+                <button type="submit" class="btn btn-outline-primary">Обновить пароль</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

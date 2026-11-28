@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Регистрация — ARCH_CRM{% endblock %}
+
+{% block auth_content %}
+<div class="min-vh-100 d-flex align-items-center justify-content-center bg-light p-3">
+    <div class="crm-card p-4 p-md-5" style="max-width: 480px; width: 100%;">
+        <div class="text-center mb-4">
+            <h4 class="fw-bold mb-1">Регистрация сотрудника</h4>
+            <p class="text-muted small mb-0">Создайте учётную запись для работы в ARCH_CRM</p>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category }} py-2 small">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <form method="POST">
+            <div class="mb-2">
+                <label class="form-label small fw-semibold">ФИО *</label>
+                <input type="text" name="full_name" class="form-control" placeholder="Смирнов Алексей Викторович" required>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small fw-semibold">Логин *</label>
+                    <input type="text" name="username" class="form-control" placeholder="smirnov" required>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold">Email *</label>
+                    <input type="email" name="email" class="form-control" placeholder="user@company.ru" required>
+                </div>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small fw-semibold">Отдел</label>
+                    <select name="department" class="form-select">
+                        <option value="Разработка">Разработка</option>
+                        <option value="Дизайн и Продукт">Дизайн и Продукт</option>
+                        <option value="Маркетинг и Продажи">Маркетинг и Продажи</option>
+                        <option value="Управление">Управление</option>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-semibold">Должность</label>
+                    <input type="text" name="position" class="form-control" placeholder="Разработчик">
+                </div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-semibold">Пароль *</label>
+                <input type="password" name="password" class="form-control" required>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 fw-semibold">Зарегистрироваться</button>
+        </form>
+
+        <div class="text-center mt-3">
+            <a href="{{ url_for('login') }}" class="small text-decoration-none">Уже есть аккаунт? Войти</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

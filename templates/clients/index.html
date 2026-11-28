@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+{% block title %}Клиенты — ARCH_CRM{% endblock %}
+{% block page_title %}База заказчиков архитектурного бюро{% endblock %}
+{% block live_page_label %}Клиенты{% endblock %}
+
+{% block topbar_actions %}
+<button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createClientModal">
+    <i class="bi bi-building-add"></i> Новый заказчик
+</button>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Всего заказчиков</div>
+                <div class="fs-3 fw-bold mt-1">{{ total_clients }}</div>
+            </div>
+            <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-buildings"></i></div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Действующие</div>
+                <div class="fs-3 fw-bold mt-1 text-success">{{ active_clients }}</div>
+            </div>
+            <div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="bi bi-check2-circle"></i></div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Потенциальные (пресейл)</div>
+                <div class="fs-3 fw-bold mt-1 text-warning">{{ potential_clients }}</div>
+            </div>
+            <div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="bi bi-person-plus"></i></div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Портфель сделок</div>
+                <div class="fs-5 fw-bold mt-1 text-primary">{{ "{:,.0f}".format(total_portfolio_budget).replace(",", " ") }} ₽</div>
+            </div>
+            <div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-cash-stack"></i></div>
+        </div>
+    </div>
+</div>
+
+<div class="crm-card p-3 mb-3">
+    <form method="GET" class="row g-2 align-items-center">
+        <div class="col-md-5">
+            <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Поиск по названию, ИНН, контактному лицу или адресу...">
+        </div>
+        <div class="col-md-3">
+            <select name="client_type" class="form-select form-select-sm">
+                <option value="">Все типы заказчиков</option>
+                <option value="company" {% if client_type == 'company' %}selected{% endif %}>Юрлицо / Девелопер</option>
+                <option value="individual" {% if client_type == 'individual' %}selected{% endif %}>Частный заказчик</option>
+                <option value="government" {% if client_type == 'government' %}selected{% endif %}>Госзаказчик</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select name="status" class="form-select form-select-sm">
+                <option value="">Любой статус</option>
+                <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Действующий</option>
+                <option value="potential" {% if status_filter == 'potential' %}selected{% endif %}>Потенциальный</option>
+                <option value="archive" {% if status_filter == 'archive' %}selected{% endif %}>В архиве</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Найти</button>
+            {% if q or client_type or status_filter %}
+            <a href="{{ url_for('clients_list') }}" class="btn btn-outline-secondary btn-sm" title="Сбросить"><i class="bi bi-x-lg"></i></a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+
+<div class="crm-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Заказчик</th>
+                    <th>Тип</th>
+                    <th>Контактное лицо</th>
+                    <th>Телефон / Email</th>
+                    <th>Куратор</th>
+                    <th>Сделки / Проекты</th>
+                    <th>Статус</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in clients %}
+                <tr>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="avatar-circle bg-primary-subtle text-primary fw-bold" style="width: 32px; height: 32px; font-size: 0.75rem;">{{ c.initials }}</span>
+                            <div>
+                                <a href="{{ url_for('client_detail', client_id=c.id) }}" class="fw-bold text-dark text-decoration-none d-block">{{ c.name }}</a>
+                                <div class="text-muted" style="font-size: 0.74rem;">
+                                    {% if c.inn %}ИНН {{ c.inn }} · {% endif %}{{ c.city_address or 'Адрес не указан' }}
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                    <td><span class="badge bg-{{ c.type_badge }}">{{ c.type_label }}</span></td>
+                    <td>{{ c.contact_person or '—' }}</td>
+                    <td>
+                        <div>{{ c.phone or '—' }}</div>
+                        <div class="text-muted" style="font-size: 0.74rem;">{{ c.email }}</div>
+                    </td>
+                    <td>{{ c.manager.full_name if c.manager else '—' }}</td>
+                    <td>
+                        <span class="badge bg-light text-dark border">Сделок: {{ c.deals.count() }}</span>
+                        <span class="badge bg-light text-primary border">Проектов: {{ c.projects.count() }}</span>
+                    </td>
+                    <td><span class="badge bg-{{ c.status_badge }}">{{ c.status_label }}</span></td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">Заказчики по заданному фильтру не найдены.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="createClientModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('client_create') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Новый заказчик архитектурного бюро</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-8">
+                        <label class="form-label small fw-semibold">Наименование организации или ФИО *</label>
+                        <input type="text" name="name" class="form-control" placeholder="Например: ООО «СтройИнвест»" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Тип заказчика</label>
+                        <select name="client_type" class="form-select">
+                            <option value="company">Юрлицо / Девелопер</option>
+                            <option value="individual">Частный заказчик</option>
+                            <option value="government">Госзаказчик</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">ИНН</label>
+                        <input type="text" name="inn" class="form-control" placeholder="7700000000">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Контактное лицо</label>
+                        <input type="text" name="contact_person" class="form-control" placeholder="ФИО представителя">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Телефон</label>
+                        <input type="text" name="phone" class="form-control" placeholder="+7 (999) 000-00-00">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Email</label>
+                        <input type="email" name="email" class="form-control" placeholder="client@domain.ru">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Куратор (менеджер / ГАП)</label>
+                        <select name="manager_id" class="form-select">
+                            {% for u in users %}
+                            <option value="{{ u.id }}" {% if u.id == current_user.id %}selected{% endif %}>{{ u.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Статус</label>
+                        <select name="status" class="form-select">
+                            <option value="potential">Потенциальный</option>
+                            <option value="active" selected>Действующий</option>
+                            <option value="archive">В архиве</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-8">
+                        <label class="form-label small fw-semibold">Город / Адрес офиса или объекта</label>
+                        <input type="text" name="city_address" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Источник обращения</label>
+                        <input type="text" name="source" class="form-control" value="Рекомендация">
+                    </div>
+                </div>
+                <div>
+                    <label class="form-label small fw-semibold">Примечания и требования</label>
+                    <textarea name="notes" class="form-control" rows="2"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Сохранить заказчика</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,1412 @@
+:root {
+    --sidebar-width: 260px;
+    --topbar-height: 64px;
+    --arch-navy: #1e293b;
+    --arch-navy-dark: #0f172a;
+    --arch-blue: #2563eb;
+    --arch-blue-hover: #1d4ed8;
+    --arch-bg: #f1f5f9;
+    --arch-border: #e2e8f0;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background-color: var(--arch-bg);
+    color: #1e293b;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    overflow-x: hidden;
+}
+
+/* Основной контейнер: flex без наложений */
+.app-shell {
+    display: flex;
+    min-height: 100vh;
+    width: 100%;
+}
+
+/* Левая панель навигации */
+.app-sidebar {
+    width: var(--sidebar-width);
+    flex-shrink: 0;
+    background: linear-gradient(180deg, var(--arch-navy-dark) 0%, var(--arch-navy) 100%);
+    color: #cbd5e1;
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    z-index: 1030;
+    transition: transform 0.25s ease;
+}
+
+.sidebar-brand {
+    height: var(--topbar-height);
+    padding: 0 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 1.15rem;
+    text-decoration: none;
+}
+
+.brand-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: var(--arch-blue);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    color: #fff;
+}
+
+.sidebar-nav {
+    flex: 1;
+    padding: 1rem 0.75rem;
+    overflow-y: auto;
+}
+
+.sidebar-section-title {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #64748b;
+    padding: 0.75rem 0.75rem 0.35rem;
+    font-weight: 600;
+}
+
+.sidebar-link {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.62rem 0.85rem;
+    margin-bottom: 0.2rem;
+    border-radius: 8px;
+    color: #cbd5e1;
+    text-decoration: none;
+    font-size: 0.92rem;
+    font-weight: 500;
+    transition: all 0.15s ease;
+}
+
+.sidebar-link:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+}
+
+.sidebar-link.active {
+    background: var(--arch-blue);
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+}
+
+.sidebar-link i {
+    font-size: 1.1rem;
+    width: 20px;
+    text-align: center;
+}
+
+.sidebar-footer {
+    padding: 0.9rem 1rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(15, 23, 42, 0.5);
+}
+
+/* Правая рабочая область: min-width: 0 критически важен для предотвращения вылезания таблиц/Ганта */
+.app-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.app-topbar {
+    height: var(--topbar-height);
+    background: #ffffff;
+    border-bottom: 1px solid var(--arch-border);
+    padding: 0 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+}
+
+.app-content {
+    padding: 1.5rem;
+    flex: 1;
+    min-width: 0;
+}
+
+/* Карточки и KPI */
+.crm-card {
+    background: #ffffff;
+    border: 1px solid var(--arch-border);
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.kpi-card {
+    background: #ffffff;
+    border: 1px solid var(--arch-border);
+    border-radius: 12px;
+    padding: 1.15rem 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+}
+
+.kpi-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.35rem;
+}
+
+/* Аватары сотрудников */
+.avatar-circle {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #dbeafe;
+    color: #1e40af;
+    font-weight: 700;
+    font-size: 0.78rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/* Канбан-доска в стиле ARCH_CRM */
+.kanban-board {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(260px, 1fr));
+    gap: 1rem;
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+}
+
+.kanban-col {
+    background: #e2e8f0;
+    border-radius: 10px;
+    padding: 0.75rem;
+    min-height: 520px;
+    display: flex;
+    flex-direction: column;
+}
+
+.kanban-col-header {
+    font-weight: 700;
+    font-size: 0.9rem;
+    padding: 0.35rem 0.5rem 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.kanban-dropzone {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    min-height: 200px;
+    border-radius: 8px;
+    transition: background-color 0.15s ease;
+}
+
+.kanban-dropzone.drag-over {
+    background-color: rgba(37, 99, 235, 0.12);
+    outline: 2px dashed var(--arch-blue);
+}
+
+.kanban-card {
+    background: #ffffff;
+    border-radius: 8px;
+    padding: 0.85rem;
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    cursor: grab;
+    transition: box-shadow 0.15s ease;
+}
+
+.kanban-card:active {
+    cursor: grabbing;
+}
+
+.kanban-card:hover {
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
+}
+
+/* Диаграмма Ганта */
+.gantt-wrapper {
+    width: 100%;
+    overflow-x: auto;
+    background: #fff;
+    border-radius: 10px;
+    border: 1px solid var(--arch-border);
+}
+
+.gantt .bar-progress {
+    fill: #2563eb !important;
+}
+
+.gantt-done .bar-progress {
+    fill: #16a34a !important;
+}
+
+.gantt-review .bar-progress {
+    fill: #d97706 !important;
+}
+
+.gantt-overdue .bar-progress {
+    fill: #dc2626 !important;
+}
+
+/* Адаптив для планшетов и мобильных */
+@media (max-width: 991.98px) {
+    .app-sidebar {
+        position: fixed;
+        left: 0;
+        top: 0;
+        transform: translateX(-100%);
+    }
+    .app-sidebar.open {
+        transform: translateX(0);
+    }
+    .kanban-board {
+        grid-template-columns: repeat(4, 280px);
+    }
+}
+
+/* Стрелки зависимостей и кружочек-коннектор на диаграмме Ганта */
+.gantt .arrow {
+    stroke: #2563eb !important;
+    stroke-width: 1.8px !important;
+    fill: none !important;
+    transition: stroke 0.15s ease, stroke-width 0.15s ease;
+}
+
+.gantt .arrow:hover {
+    stroke: #1d4ed8 !important;
+    stroke-width: 2.8px !important;
+}
+
+.gantt-blocked .bar-progress {
+    fill: #7c3aed !important;
+}
+
+/* Кружочек в конце полосы задачи для вытягивания связи */
+.gantt-connector-port {
+    cursor: crosshair;
+}
+
+.gantt-connector-port .connector-stem {
+    stroke: #2563eb;
+    stroke-width: 2px;
+    opacity: 0.75;
+    transition: opacity 0.15s ease;
+}
+
+.gantt-connector-port .connector-circle {
+    fill: #ffffff;
+    stroke: #2563eb;
+    stroke-width: 2.2px;
+    transition: r 0.15s ease, fill 0.15s ease, stroke 0.15s ease;
+}
+
+.gantt-connector-port .connector-dot {
+    fill: #2563eb;
+    pointer-events: none;
+    transition: fill 0.15s ease;
+}
+
+.gantt-connector-port:hover .connector-circle,
+.gantt-connector-port.active .connector-circle {
+    fill: #2563eb;
+    stroke: #1d4ed8;
+    r: 7.5px;
+}
+
+.gantt-connector-port:hover .connector-dot,
+.gantt-connector-port.active .connector-dot {
+    fill: #ffffff;
+}
+
+/* Подсветка исходной и целевой задачи при перетаскивании связи */
+.gantt-source-selected .bar {
+    stroke: #f59e0b !important;
+    stroke-width: 2.8px !important;
+}
+
+.gantt-drop-target .bar {
+    stroke: #10b981 !important;
+    stroke-width: 3.2px !important;
+    filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.55));
+}
+
+/* Плавающий тултип при перетаскивании связи */
+.gantt-drag-tooltip {
+    position: fixed;
+    z-index: 2000;
+    pointer-events: none;
+    background: #0f172a;
+    color: #ffffff;
+    padding: 0.45rem 0.75rem;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    max-width: 360px;
+}
+
+.gantt-drag-tooltip.valid-target {
+    background: #065f46;
+    border-color: #10b981;
+}
+
+.gantt-drag-tooltip.invalid-target {
+    background: #991b1b;
+    border-color: #ef4444;
+}
+
+/* Зона сброса для выбора задачи из другого проекта, если она скрыта фильтром */
+.cross-project-dropzone {
+    border: 2px dashed #2563eb;
+    background: #eff6ff;
+    color: #1e40af;
+    border-radius: 10px;
+    padding: 0.65rem 1rem;
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+    transition: all 0.15s ease;
+}
+
+.cross-project-dropzone.hover-active {
+    background: #dbeafe;
+    border-color: #10b981;
+    color: #065f46;
+    transform: scale(1.005);
+}
+
+/* Расширенная зона наведения/ПКМ по стрелкам и подсветка при удалении */
+.gantt-arrow-hit {
+    stroke: transparent;
+    stroke-width: 18px;
+    fill: none;
+    cursor: context-menu;
+    pointer-events: stroke;
+}
+
+.gantt .arrow.arrow-hover-delete {
+    stroke: #ef4444 !important;
+    stroke-width: 3px !important;
+    filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.45));
+}
+
+/* Контекстное меню правой кнопки мыши для удаления связей */
+.gantt-context-menu {
+    position: fixed;
+    z-index: 2500;
+    min-width: 260px;
+    max-width: 360px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+    padding: 0.4rem;
+    font-size: 0.85rem;
+    animation: contextMenuPop 0.12s ease-out;
+}
+
+@keyframes contextMenuPop {
+    from {
+        opacity: 0;
+        transform: scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+.gantt-context-menu-header {
+    padding: 0.35rem 0.6rem;
+    font-size: 0.75rem;
+    color: #64748b;
+    border-bottom: 1px solid #e2e8f0;
+    margin-bottom: 0.3rem;
+}
+
+.gantt-context-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    padding: 0.48rem 0.65rem;
+    border-radius: 7px;
+    color: #1e293b;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+
+.gantt-context-menu-item.danger {
+    color: #dc2626;
+}
+
+.gantt-context-menu-item.danger:hover {
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+/* Подсветка задач, которые плавно переезжают на новое место при связывании */
+.bar-wrapper.gantt-bar-sliding .bar {
+    stroke: #2563eb !important;
+    stroke-width: 2.5px !important;
+    filter: drop-shadow(0 4px 10px rgba(37, 99, 235, 0.38));
+}
+
+.bar-wrapper.gantt-bar-linked-pulse .bar {
+    animation: linkedBarPulse 0.75s ease;
+}
+
+@keyframes linkedBarPulse {
+    0% {
+        stroke: #10b981;
+        stroke-width: 1px;
+    }
+    45% {
+        stroke: #10b981;
+        stroke-width: 3.5px;
+        filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.55));
+    }
+    100% {
+        stroke: transparent;
+        stroke-width: 0px;
+    }
+}
+
+
+/* Единая панель вкладок раздела «Задачи» (Канбан / Список / Гант / Календарь) */
+.tasks-subnav {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    border-bottom: 1px solid var(--arch-border);
+    padding: 0 0.25rem;
+    margin-bottom: 1rem;
+    overflow-x: auto;
+}
+
+.tasks-subnav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.65rem 0.15rem;
+    font-size: 0.92rem;
+    font-weight: 500;
+    color: #64748b;
+    text-decoration: none;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+    transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.tasks-subnav-link:hover {
+    color: var(--arch-navy);
+}
+
+.tasks-subnav-link.active {
+    color: var(--arch-blue);
+    font-weight: 600;
+    border-bottom-color: var(--arch-blue);
+}
+
+/* Поисково-инструментальная панель в стиле ARCH_CRM */
+.tasks-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.tasks-search-group {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.tasks-search-box {
+    display: flex;
+    align-items: center;
+    background: #ffffff;
+    border: 1px solid var(--arch-border);
+    border-radius: 8px;
+    padding: 0.2rem 0.65rem;
+    min-width: 240px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tasks-search-box:focus-within {
+    border-color: var(--arch-blue);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.tasks-search-box input {
+    border: none;
+    outline: none;
+    background: transparent;
+    font-size: 0.875rem;
+    color: var(--arch-navy);
+    width: 100%;
+    padding: 0.2rem 0.35rem;
+}
+
+/* Цветная верхняя полоска у колонок Канбана в прежней палитре */
+.kanban-col-new {
+    border-top: 3px solid #64748b;
+}
+
+.kanban-col-in_progress {
+    border-top: 3px solid #2563eb;
+}
+
+.kanban-col-review {
+    border-top: 3px solid #f59e0b;
+}
+
+.kanban-col-done {
+    border-top: 3px solid #16a34a;
+}
+
+.kanban-meta-strip {
+    font-size: 0.74rem;
+    color: #64748b;
+    font-weight: 500;
+}
+
+
+/* Затемнение фона при открытии мобильного сайдбара */
+.sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    z-index: 1025;
+}
+
+.sidebar-backdrop.show {
+    display: block;
+}
+
+/* Кликабельные элементы в всплывающих окнах Frappe Gantt */
+.gantt-container .popup-wrapper {
+    pointer-events: auto !important;
+    z-index: 1050;
+}
+
+/* Список выбора участников проекта (чекбоксы вместо неудобного Ctrl+Click) */
+.member-checklist {
+    max-height: 195px;
+    overflow-y: auto;
+    border: 1px solid var(--arch-border);
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+.member-checklist-item {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.42rem 0.7rem;
+    border-bottom: 1px solid #f1f5f9;
+    cursor: pointer;
+    margin: 0;
+    transition: background-color 0.12s ease;
+}
+
+.member-checklist-item:last-child {
+    border-bottom: none;
+}
+
+.member-checklist-item:hover {
+    background-color: #f8fafc;
+}
+
+
+/* ==================== БЫСТРОЕ INLINE-РЕДАКТИРОВАНИЕ И ВЫСОКОКОНТРАСТНЫЕ ЭЛЕМЕНТЫ ==================== */
+.table-hover > tbody > tr {
+    transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.table-hover > tbody > tr:hover > * {
+    --bs-table-bg-state: #f1f5fb;
+    background-color: #f1f5fb !important;
+}
+
+.inline-edit-table > tbody > tr:hover > td:first-child,
+.inline-edit-table > tbody > tr:focus-within > td:first-child {
+    box-shadow: inset 3px 0 0 #2563eb;
+}
+
+.inline-edit-table > tbody > tr:focus-within > * {
+    --bs-table-bg-state: #eff6ff;
+    background-color: #eff6ff !important;
+}
+
+.inline-edit-table td {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+}
+
+.inline-title-wrap {
+    min-width: 0;
+}
+
+.inline-title-display {
+    display: inline-block;
+    cursor: text;
+    padding: 2px 6px;
+    margin-left: -6px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+    line-height: 1.35;
+}
+
+.inline-title-display:hover,
+.inline-title-display:focus {
+    background-color: #ffffff;
+    border-color: #93c5fd;
+    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.08);
+    outline: none;
+}
+
+.inline-title-input {
+    padding: 2px 6px;
+    font-size: 0.85rem;
+    line-height: 1.35;
+}
+
+.inline-project-select {
+    max-width: 225px;
+    padding: 1px 22px 1px 6px;
+    font-size: 0.75rem;
+    color: #475569;
+    border-color: transparent;
+    background-color: transparent;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.inline-project-select:hover,
+.inline-project-select:focus {
+    border-color: #cbd5e1;
+    background-color: #ffffff;
+    color: #0f172a;
+}
+
+.inline-select-subtle {
+    max-width: 195px;
+    padding: 2px 24px 2px 6px;
+    font-size: 0.8rem;
+    border-color: transparent;
+    background-color: transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.inline-select-subtle:hover,
+.inline-select-subtle:focus {
+    border-color: #cbd5e1;
+    background-color: #ffffff;
+}
+
+.inline-pill-select {
+    padding: 2px 24px 2px 8px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: filter 0.12s ease, box-shadow 0.12s ease;
+}
+
+.inline-pill-select:hover {
+    filter: brightness(0.97);
+}
+
+.inline-pill-select.priority-low {
+    background-color: #f8fafc;
+    color: #334155;
+    border-color: #cbd5e1;
+}
+
+.inline-pill-select.priority-medium {
+    background-color: #e0f2fe;
+    color: #075985;
+    border-color: #bae6fd;
+}
+
+.inline-pill-select.priority-high {
+    background-color: #fef3c7;
+    color: #92400e;
+    border-color: #fde68a;
+}
+
+.inline-pill-select.priority-critical {
+    background-color: #fee2e2;
+    color: #991b1b;
+    border-color: #fecaca;
+}
+
+.inline-pill-select.status-new {
+    background-color: #f1f5f9;
+    color: #334155;
+    border-color: #cbd5e1;
+}
+
+.inline-pill-select.status-in_progress {
+    background-color: #dbeafe;
+    color: #1e40af;
+    border-color: #bfdbfe;
+}
+
+.inline-pill-select.status-review {
+    background-color: #fef3c7;
+    color: #92400e;
+    border-color: #fde68a;
+}
+
+.inline-pill-select.status-done {
+    background-color: #dcfce7;
+    color: #166534;
+    border-color: #bbf7d0;
+}
+
+/* ==================== КОНТРАСТНЫЙ ПОЛЗУНОК ПРОГРЕССА (НЕ СЛИВАЕТСЯ С ФОНОМ) ==================== */
+.crm-progress-range,
+.inline-progress-range,
+.js-task-progress-range {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent !important;
+    cursor: pointer;
+    padding: 0;
+    margin: 0;
+    --progress-pct: 0%;
+    --progress-fill-color: #64748b;
+}
+
+.inline-progress-range {
+    width: 82px;
+    height: 20px;
+}
+
+.js-task-progress-range {
+    width: 100%;
+    height: 22px;
+}
+
+.crm-progress-range:focus,
+.inline-progress-range:focus,
+.js-task-progress-range:focus {
+    outline: none;
+    box-shadow: none;
+}
+
+/* WebKit (Chrome, Edge, Safari, Yandex) */
+.crm-progress-range::-webkit-slider-runnable-track,
+.inline-progress-range::-webkit-slider-runnable-track,
+.js-task-progress-range::-webkit-slider-runnable-track {
+    height: 7px;
+    border-radius: 999px;
+    border: 1px solid #94a3b8;
+    background: linear-gradient(
+        to right,
+        var(--progress-fill-color, #64748b) 0%,
+        var(--progress-fill-color, #64748b) var(--progress-pct, 0%),
+        #cbd5e1 var(--progress-pct, 0%),
+        #cbd5e1 100%
+    ) !important;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.16);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.js-task-progress-range::-webkit-slider-runnable-track {
+    height: 8px;
+}
+
+tr:hover .crm-progress-range::-webkit-slider-runnable-track,
+tr:hover .inline-progress-range::-webkit-slider-runnable-track,
+.crm-progress-range:hover::-webkit-slider-runnable-track,
+.inline-progress-range:hover::-webkit-slider-runnable-track,
+.js-task-progress-range:hover::-webkit-slider-runnable-track,
+.crm-progress-range:focus-visible::-webkit-slider-runnable-track {
+    border-color: #475569;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.22), 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.crm-progress-range::-webkit-slider-thumb,
+.inline-progress-range::-webkit-slider-thumb,
+.js-task-progress-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--progress-fill-color, #64748b) !important;
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.42);
+    margin-top: -5px;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+}
+
+.js-task-progress-range::-webkit-slider-thumb {
+    width: 17px;
+    height: 17px;
+    margin-top: -5.5px;
+}
+
+.crm-progress-range:hover::-webkit-slider-thumb,
+.inline-progress-range:hover::-webkit-slider-thumb,
+.js-task-progress-range:hover::-webkit-slider-thumb,
+.crm-progress-range:active::-webkit-slider-thumb,
+.inline-progress-range:active::-webkit-slider-thumb,
+.js-task-progress-range:active::-webkit-slider-thumb,
+.crm-progress-range:focus::-webkit-slider-thumb,
+.inline-progress-range:focus::-webkit-slider-thumb,
+.js-task-progress-range:focus::-webkit-slider-thumb {
+    transform: scale(1.16);
+    background: var(--progress-fill-color, #64748b) !important;
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.22), 0 2px 5px rgba(15, 23, 42, 0.45);
+}
+
+/* Firefox */
+.crm-progress-range::-moz-range-track,
+.inline-progress-range::-moz-range-track,
+.js-task-progress-range::-moz-range-track {
+    height: 7px;
+    border-radius: 999px;
+    border: 1px solid #94a3b8;
+    background: #cbd5e1 !important;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.16);
+}
+
+.crm-progress-range::-moz-range-progress,
+.inline-progress-range::-moz-range-progress,
+.js-task-progress-range::-moz-range-progress {
+    height: 7px;
+    border-radius: 999px 0 0 999px;
+    background: var(--progress-fill-color, #64748b) !important;
+}
+
+.crm-progress-range::-moz-range-thumb,
+.inline-progress-range::-moz-range-thumb,
+.js-task-progress-range::-moz-range-thumb {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--progress-fill-color, #64748b) !important;
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.42);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+}
+
+.crm-progress-range:focus::-moz-range-thumb,
+.inline-progress-range:focus::-moz-range-thumb,
+.js-task-progress-range:focus::-moz-range-thumb {
+    background: var(--progress-fill-color, #64748b) !important;
+}
+
+tr:hover .crm-progress-range::-moz-range-track,
+.crm-progress-range:hover::-moz-range-track {
+    border-color: #475569;
+}
+
+.js-inline-progress-label {
+    transition: color 0.15s ease;
+}
+
+.inline-date-input {
+    width: 132px;
+    padding: 2px 6px;
+    font-size: 0.78rem;
+    border-color: #e2e8f0;
+    background-color: #f8fafc;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+tr:hover .inline-date-input:not(.is-overdue) {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+}
+
+.inline-date-input:hover,
+.inline-date-input:focus {
+    background-color: #ffffff;
+    border-color: #2563eb;
+}
+
+.inline-date-input.is-overdue {
+    color: #dc2626;
+    font-weight: 700;
+    border-color: #fca5a5;
+    background-color: #fef2f2;
+}
+
+tr.inline-row-saving {
+    opacity: 0.72;
+}
+
+tr.inline-row-saved {
+    animation: inlineRowSavedFlash 0.85s ease;
+}
+
+@keyframes inlineRowSavedFlash {
+    0% {
+        background-color: #dcfce7;
+    }
+    100% {
+        background-color: transparent;
+    }
+}
+
+/* ==================== ВЫПАДАЮЩИЙ СПИСОК ВЫБОРА СОТРУДНИКА С АВАТАРКОЙ ==================== */
+.crm-avatar-select {
+    position: relative;
+    display: inline-flex;
+    width: 100%;
+    min-width: 0;
+}
+
+.crm-avatar-select-trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    background-color: #ffffff;
+    border: 1px solid #ced4da;
+    border-radius: 0.375rem;
+    padding: 0.375rem 0.65rem;
+    font-size: 0.9rem;
+    color: #1e293b;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.crm-avatar-select-trigger:hover {
+    border-color: #94a3b8;
+}
+
+.crm-avatar-select-trigger:focus,
+.crm-avatar-select-trigger.is-open {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    outline: none;
+}
+
+.crm-avatar-select.is-sm .crm-avatar-select-trigger {
+    padding: 0.22rem 0.5rem;
+    font-size: 0.82rem;
+    border-radius: 0.35rem;
+}
+
+.crm-avatar-select.is-inline .crm-avatar-select-trigger {
+    padding: 3px 7px;
+    font-size: 0.8rem;
+    border-color: transparent;
+    background-color: transparent;
+    border-radius: 6px;
+}
+
+tr:hover .crm-avatar-select.is-inline .crm-avatar-select-trigger,
+.crm-avatar-select.is-inline .crm-avatar-select-trigger:hover,
+.crm-avatar-select.is-inline .crm-avatar-select-trigger.is-open {
+    border-color: #cbd5e1;
+    background-color: #ffffff;
+}
+
+.crm-avatar-select-value {
+    display: flex;
+    align-items: center;
+    gap: 0.48rem;
+    min-width: 0;
+    flex: 1;
+}
+
+.crm-avatar-select-chevron {
+    font-size: 0.72rem;
+    color: #64748b;
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+}
+
+.crm-avatar-select-trigger.is-open .crm-avatar-select-chevron {
+    transform: rotate(180deg);
+    color: #2563eb;
+}
+
+.crm-avatar-select-menu {
+    position: fixed;
+    z-index: 3200;
+    min-width: 265px;
+    max-width: 340px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.2);
+    overflow: hidden;
+    animation: avatarMenuPop 0.12s ease-out;
+}
+
+@keyframes avatarMenuPop {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.crm-avatar-select-search-wrap {
+    padding: 0.45rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+}
+
+.crm-avatar-select-search {
+    width: 100%;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 0.28rem 0.55rem;
+    font-size: 0.8rem;
+    outline: none;
+    background: #ffffff;
+}
+
+.crm-avatar-select-search:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
+.crm-avatar-select-list {
+    max-height: 255px;
+    overflow-y: auto;
+    padding: 0.3rem;
+}
+
+.crm-avatar-select-option {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.42rem 0.55rem;
+    border: none;
+    background: transparent;
+    border-radius: 7px;
+    text-align: left;
+    cursor: pointer;
+    color: #1e293b;
+    transition: background-color 0.1s ease;
+}
+
+.crm-avatar-select-option:hover,
+.crm-avatar-select-option.is-highlighted {
+    background-color: #eff6ff;
+}
+
+.crm-avatar-select-option.is-selected {
+    background-color: #dbeafe;
+    font-weight: 600;
+}
+
+.crm-avatar-select-opt-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.crm-avatar-select-opt-name {
+    font-size: 0.82rem;
+    line-height: 1.25;
+    color: #0f172a;
+}
+
+.crm-avatar-select-opt-sub {
+    font-size: 0.71rem;
+    line-height: 1.2;
+    color: #64748b;
+}
+
+.crm-avatar-select-empty {
+    padding: 0.85rem;
+    text-align: center;
+    font-size: 0.8rem;
+    color: #64748b;
+}
+
+.crm-avatar-select .avatar-circle {
+    width: 26px;
+    height: 26px;
+    font-size: 0.68rem;
+}
+
+.crm-avatar-select.is-inline .avatar-circle,
+.crm-avatar-select.is-sm .avatar-circle {
+    width: 23px;
+    height: 23px;
+    font-size: 0.64rem;
+}
+
+.crm-avatar-select-menu .avatar-circle {
+    width: 28px;
+    height: 28px;
+    font-size: 0.72rem;
+}
+
+.crm-avatar-select-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+
+/* ==================== LIVE PRESENCE, SYNC STATUS & ACTIVITY FEED ==================== */
+.live-presence-wrap {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+}
+
+.live-presence-avatar {
+    position: relative;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    font-size: 0.66rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+    cursor: default;
+    transition: transform 0.14s ease;
+}
+
+.live-presence-avatar + .live-presence-avatar {
+    margin-left: -6px;
+}
+
+.live-presence-avatar:hover {
+    transform: translateY(-2px) scale(1.06);
+    z-index: 5;
+}
+
+.live-online-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: #16a34a;
+    border: 1.5px solid #ffffff;
+}
+
+.live-sync-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    user-select: none;
+}
+
+.live-sync-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #16a34a;
+}
+
+.live-sync-pill.is-sse {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    color: #15803d;
+}
+
+.live-sync-pill.is-sse .live-sync-dot {
+    background: #16a34a;
+    animation: livePulseDot 1.8s infinite ease-in-out;
+}
+
+.live-sync-pill.is-polling {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #b45309;
+}
+
+.live-sync-pill.is-polling .live-sync-dot {
+    background: #f59e0b;
+}
+
+.live-sync-pill.is-offline {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #b91c1c;
+}
+
+.live-sync-pill.is-offline .live-sync-dot {
+    background: #dc2626;
+}
+
+@keyframes livePulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(1.3); }
+}
+
+.live-feed-item {
+    padding: 0.65rem 0.9rem;
+    border-bottom: 1px solid #f1f5f9;
+    transition: background-color 0.15s ease;
+}
+
+.live-feed-item:hover {
+    background-color: #f8fafc;
+}
+
+.live-feed-item.is-fresh {
+    background-color: #eff6ff;
+}
+
+.collab-checklist-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.38rem 0.55rem;
+    border-radius: 7px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    transition: background-color 0.14s ease;
+}
+
+.collab-checklist-item.is-done {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+}
+
+.collab-checklist-item.is-done .collab-checklist-text {
+    text-decoration: line-through;
+    color: #64748b;
+}
+
+.collab-comment-bubble {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 0.5rem 0.7rem;
+}
+
+.collab-comment-bubble.is-own {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+}
+
+.quick-add-bar {
+    background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+    border: 1px solid #dbeafe;
+    border-radius: 10px;
+    padding: 0.65rem 0.85rem;
+}
+
+/* ==================== ЕДИНАЯ КАРТОЧКА ЗАДАЧИ И КЛИКАБЕЛЬНЫЕ ЗАДАЧИ ==================== */
+.kanban-card {
+    cursor: pointer;
+}
+
+.kanban-card:hover {
+    border-color: #93c5fd;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.1);
+}
+
+.kanban-card-title {
+    transition: color 0.14s ease;
+}
+
+.kanban-card:hover .kanban-card-title {
+    color: var(--arch-blue);
+}
+
+.task-title-open-link {
+    cursor: pointer;
+    border-radius: 4px;
+    transition: color 0.14s ease;
+}
+
+.task-title-open-link:hover,
+.task-title-open-link:focus {
+    color: var(--arch-blue) !important;
+    text-decoration: underline !important;
+    outline: none;
+}
+
+.task-workspace-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 0.85rem 1rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.task-workspace-chat-card {
+    background: #f8fafc;
+}
+
+.task-workspace-chat-list {
+    min-height: 280px;
+    max-height: 520px;
+    overflow-y: auto;
+}

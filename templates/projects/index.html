@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Проекты — ARCH_CRM{% endblock %}
+{% block page_title %}Проекты компании{% endblock %}
+{% block live_page_label %}Проекты{% endblock %}
+
+{% block topbar_actions %}
+<div class="d-flex align-items-center gap-2">
+    <div class="btn-group btn-group-sm">
+        <a href="{{ url_for('projects_list') }}" class="btn {% if not status_filter %}btn-primary{% else %}btn-outline-primary{% endif %}">Все</a>
+        <a href="{{ url_for('projects_list', status='active') }}" class="btn {% if status_filter == 'active' %}btn-primary{% else %}btn-outline-primary{% endif %}">В работе</a>
+        <a href="{{ url_for('projects_list', status='planning') }}" class="btn {% if status_filter == 'planning' %}btn-primary{% else %}btn-outline-primary{% endif %}">Планирование</a>
+        <a href="{{ url_for('projects_list', status='completed') }}" class="btn {% if status_filter == 'completed' %}btn-primary{% else %}btn-outline-primary{% endif %}">Завершённые</a>
+    </div>
+    {% if current_user.can_manage_projects %}
+    <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createProjectModal">
+        <i class="bi bi-folder-plus"></i> Новый проект
+    </button>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3" id="projectsGridRow">
+    {% for p in projects %}
+    <div class="col-md-6 col-xl-4" data-project-id="{{ p.id }}">
+        <div class="crm-card p-3 h-100 d-flex flex-column">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <span class="badge bg-light text-dark border">{{ p.code }}</span>
+                <span class="badge bg-{{ p.status_badge }}">{{ p.status_label }}</span>
+            </div>
+            <h6 class="fw-bold mb-1">
+                <a href="{{ url_for('project_detail', project_id=p.id) }}" class="text-dark text-decoration-none">
+                    {{ p.title }}
+                </a>
+            </h6>
+            <div class="text-muted small mb-2">
+                <i class="bi bi-building"></i>
+                {% if p.client_record %}
+                <a href="{{ url_for('client_detail', client_id=p.client_record.id) }}" class="text-decoration-none">{{ p.client_name }}</a>
+                {% else %}
+                {{ p.client_name }}
+                {% endif %}
+            </div>
+            <p class="text-muted small flex-grow-1 mb-3">{{ p.description[:120] }}{% if p.description|length > 120 %}...{% endif %}</p>
+
+            <div class="mb-2">
+                <div class="d-flex justify-content-between small mb-1">
+                    <span class="text-muted">Выполнение ({{ p.tasks.count() }} задач)</span>
+                    <span class="fw-bold text-primary">{{ p.progress }}%</span>
+                </div>
+                <div class="progress" style="height: 6px;">
+                    <div class="progress-bar" style="width: {{ p.progress }}%;"></div>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center pt-2 border-top small text-muted">
+                <div>
+                    <i class="bi bi-people"></i> Команда: {{ p.members|length }} чел.
+                </div>
+                <div>
+                    <i class="bi bi-calendar-event"></i> до {{ p.end_date.strftime('%d.%m.%Y') }}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="col-12">
+        <div class="crm-card p-5 text-center text-muted">Проектов по выбранному фильтру пока нет.</div>
+    </div>
+    {% endfor %}
+</div>
+
+{% if current_user.can_manage_projects %}
+<!-- Модальное окно создания проекта -->
+<div class="modal fade" id="createProjectModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('project_create') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Создание нового проекта</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Код проекта</label>
+                        <input type="text" name="code" class="form-control" placeholder="PRJ-106">
+                    </div>
+                    <div class="col-md-9">
+                        <label class="form-label small fw-semibold">Название проекта *</label>
+                        <input type="text" name="title" class="form-control" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Заказчик из базы CRM</label>
+                        <select name="client_id" class="form-select" onchange="const opt=this.options[this.selectedIndex]; const inp=this.form.querySelector('[name=client_name]'); if(inp){ inp.value = opt.value ? opt.text.trim() : 'Внутренний проект'; }">
+                            <option value="">— Внутренний проект / указать вручную —</option>
+                            {% for c in clients | default([]) %}
+                            <option value="{{ c.id }}">{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <input type="hidden" name="client_name" value="Внутренний проект">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Руководитель проекта</label>
+                        <select name="manager_id" class="form-select js-avatar-select" aria-label="Руководитель проекта">
+                            {% for u in users %}
+                            <option value="{{ u.id }}"
+                                    data-initials="{{ u.initials }}"
+                                    data-avatar-bg="{{ u.avatar_bg }}"
+                                    data-avatar-fg="{{ u.avatar_fg }}"
+                                    data-subtitle="{{ u.position }} · {{ u.department }}"
+                                    {% if u.id == current_user.id %}selected{% endif %}>{{ u.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Описание</label>
+                    <textarea name="description" class="form-control" rows="2"></textarea>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Статус</label>
+                        <select name="status" class="form-select">
+                            <option value="planning">Планирование</option>
+                            <option value="active" selected>В работе</option>
+                            <option value="on_hold">На паузе</option>
+                            <option value="completed">Завершён</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Бюджет (₽)</label>
+                        <input type="number" name="budget" class="form-control" value="500000" step="10000">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Дата старта</label>
+                        <input type="date" name="start_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Дедлайн</label>
+                        <input type="date" name="end_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                </div>
+                <div class="js-member-picker">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-semibold mb-0">Участники проектной команды</label>
+                        <span class="badge bg-primary-subtle text-primary js-member-count">0 выбр.</span>
+                    </div>
+                    <input type="text" class="form-control form-control-sm mb-2 js-member-search" placeholder="Быстрый поиск сотрудника по имени или отделу...">
+                    <div class="member-checklist">
+                        {% for u in users %}
+                        <label class="member-checklist-item small js-member-item" data-search="{{ u.full_name }} {{ u.department }} {{ u.position }}">
+                            <input class="form-check-input mt-0" type="checkbox" name="member_ids" value="{{ u.id }}" {% if u.id == current_user.id %}checked{% endif %}>
+                            <span class="avatar-circle" style="width: 24px; height: 24px; font-size: 0.65rem; {{ u.avatar_style }}">{{ u.initials }}</span>
+                            <span class="fw-medium">{{ u.full_name }}</span>
+                            <span class="text-muted ms-auto" style="font-size: 0.74rem;">{{ u.department }} · {{ u.position }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Создать проект</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+
+{% block extra_js %}
+<script>
+window.onLiveProjectEvent = function(eventType, payload, entityId) {
+    const grid = document.getElementById("projectsGridRow");
+    if (!grid) return;
+
+    if (eventType === "project_deleted") {
+        const delId = String(payload.deleted_id || entityId || "");
+        const col = grid.querySelector(`[data-project-id="${delId}"]`);
+        if (col) col.remove();
+        return;
+    }
+
+    if ((eventType === "project_created" || eventType === "project_updated") && payload.project) {
+        if (!document.querySelector(".modal.show")) {
+            window.location.reload();
+        }
+    }
+};
+</script>
+{% endblock %}

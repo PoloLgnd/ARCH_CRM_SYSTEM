@@ -1,0 +1,1953 @@
+{% extends "base.html" %}
+{% block title %}Задачи — ARCH_CRM{% endblock %}
+{% block page_title %}Задачи{% endblock %}
+{% block live_page_label %}Задачи ({{ view_mode }}){% endblock %}
+
+{% block extra_css %}
+{% if view_mode == 'gantt' %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/frappe-gantt@0.6.1/dist/frappe-gantt.min.css">
+{% elif view_mode == 'calendar' %}
+<link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" rel="stylesheet">
+<style>
+#crmCalendar {
+    min-height: 620px;
+}
+.fc .fc-toolbar-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+</style>
+{% endif %}
+{% endblock %}
+
+{% block topbar_actions %}
+<div class="d-flex align-items-center gap-2">
+    <div class="btn-group btn-group-sm">
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createTaskModal">
+            <i class="bi bi-plus-lg"></i> Создать
+        </button>
+        <button type="button" class="btn btn-primary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false">
+            <span class="visually-hidden">Меню создания</span>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end shadow-sm small">
+            <li>
+                <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#createTaskModal">
+                    <i class="bi bi-check2-square text-primary me-2"></i> Новая задача
+                </button>
+            </li>
+            <li>
+                <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#quickLinkModal">
+                    <i class="bi bi-diagram-3 text-primary me-2"></i> Связь между задачами (Гант)
+                </button>
+            </li>
+            <li><hr class="dropdown-divider"></li>
+            <li>
+                <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#createEventModal">
+                    <i class="bi bi-calendar-plus text-primary me-2"></i> Событие / встреча в календарь
+                </button>
+            </li>
+        </ul>
+    </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- Подвкладки раздела «Задачи» в ARCH_CRM: Канбан / Список / Гант / Календарь -->
+<nav class="tasks-subnav" aria-label="Режимы отображения задач">
+    <a href="{{ url_for('tasks_list', view='kanban', q=search_q or None, project_id=selected_project, assignee_id=selected_assignee, status=selected_status or None, priority=selected_priority or None) }}"
+       class="tasks-subnav-link {% if view_mode == 'kanban' %}active{% endif %}">
+        <i class="bi bi-kanban"></i>
+        <span>Канбан</span>
+    </a>
+    <a href="{{ url_for('tasks_list', view='list', q=search_q or None, project_id=selected_project, assignee_id=selected_assignee, status=selected_status or None, priority=selected_priority or None) }}"
+       class="tasks-subnav-link {% if view_mode == 'list' %}active{% endif %}">
+        <i class="bi bi-list-ul"></i>
+        <span>Список</span>
+    </a>
+    <a href="{{ url_for('tasks_list', view='gantt', q=search_q or None, project_id=selected_project, assignee_id=selected_assignee, status=selected_status or None, priority=selected_priority or None) }}"
+       class="tasks-subnav-link {% if view_mode == 'gantt' %}active{% endif %}">
+        <i class="bi bi-bar-chart-steps"></i>
+        <span>Гант</span>
+    </a>
+    <a href="{{ url_for('tasks_list', view='calendar', q=search_q or None, project_id=selected_project, assignee_id=selected_assignee, status=selected_status or None, priority=selected_priority or None) }}"
+       class="tasks-subnav-link {% if view_mode == 'calendar' %}active{% endif %}">
+        <i class="bi bi-calendar3"></i>
+        <span>Календарь</span>
+    </a>
+</nav>
+
+<!-- Панель поиска, быстрого фильтра и инструментов вкладки -->
+<div class="tasks-toolbar">
+    <form method="GET" action="{{ url_for('tasks_list') }}" class="tasks-search-group">
+        <input type="hidden" name="view" value="{{ view_mode }}">
+        {% if selected_project %}<input type="hidden" name="project_id" value="{{ selected_project }}">{% endif %}
+        {% if selected_assignee %}<input type="hidden" name="assignee_id" value="{{ selected_assignee }}">{% endif %}
+        {% if selected_status %}<input type="hidden" name="status" value="{{ selected_status }}">{% endif %}
+        {% if selected_priority %}<input type="hidden" name="priority" value="{{ selected_priority }}">{% endif %}
+
+        <div class="tasks-search-box">
+            <i class="bi bi-search text-muted small"></i>
+            <input type="text" name="q" id="taskToolbarSearchInput" value="{{ search_q }}" placeholder="Поиск по задачам...">
+            {% if search_q %}
+            <a href="{{ url_for('tasks_list', view=view_mode, project_id=selected_project, assignee_id=selected_assignee, status=selected_status or None, priority=selected_priority or None) }}"
+               class="text-muted small text-decoration-none" title="Очистить поиск">
+                <i class="bi bi-x"></i>
+            </a>
+            {% endif %}
+        </div>
+
+        <button class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1" type="button"
+                data-bs-toggle="collapse" data-bs-target="#tasksFilterCollapse"
+                aria-expanded="{{ 'true' if active_filters_count > 0 else 'false' }}"
+                title="Фильтры">
+            <i class="bi bi-funnel-fill"></i>
+            {% if active_filters_count > 0 %}
+            <span class="badge bg-white text-primary rounded-pill" style="font-size: 0.68rem;">{{ active_filters_count }}</span>
+            {% endif %}
+        </button>
+
+        <button type="button" class="btn btn-outline-secondary btn-sm bg-white"
+                data-bs-toggle="modal" data-bs-target="#createTaskModal" title="Быстро добавить задачу">
+            <i class="bi bi-plus-lg"></i>
+        </button>
+
+        <a href="{{ url_for('tasks_list', view=view_mode, q=search_q or None, project_id=selected_project, assignee_id=(None if selected_assignee == current_user.id else current_user.id), status=selected_status or None, priority=selected_priority or None) }}"
+           class="btn btn-sm {% if selected_assignee == current_user.id %}btn-primary{% else %}btn-outline-primary bg-white{% endif %}"
+           title="Показать только назначенные мне задачи">
+            <i class="bi bi-person-check"></i> Мои задачи
+        </a>
+    </form>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        {% if view_mode == 'gantt' %}
+        <div class="btn-group btn-group-sm" id="ganttScaleGroup">
+            <button type="button" class="btn btn-outline-primary" data-mode="Day">День</button>
+            <button type="button" class="btn btn-primary" data-mode="Week">Неделя</button>
+            <button type="button" class="btn btn-outline-primary" data-mode="Month">Месяц</button>
+        </div>
+        {% elif view_mode == 'calendar' %}
+        <button type="button" class="btn btn-outline-primary btn-sm bg-white" data-bs-toggle="modal" data-bs-target="#createEventModal">
+            <i class="bi bi-calendar-plus"></i> Добавить событие
+        </button>
+        {% endif %}
+
+        <a href="{{ url_for('api_tasks_export_csv', q=search_q or None, project_id=selected_project, assignee_id=selected_assignee, status=selected_status or None, priority=selected_priority or None) }}"
+           class="btn btn-outline-success btn-sm bg-white"
+           title="Выгрузить отфильтрованный список задач в CSV">
+            <i class="bi bi-filetype-csv"></i> Экспорт CSV
+        </a>
+
+        <span class="text-muted small d-none d-md-inline">
+            Найдено задач: <strong class="text-dark">{{ tasks|length }}</strong>
+        </span>
+    </div>
+</div>
+
+<!-- Раскрываемая панель фильтров -->
+<div class="collapse {% if active_filters_count > 0 %}show{% endif %} mb-3" id="tasksFilterCollapse">
+    <div class="crm-card p-3">
+        <form method="GET" action="{{ url_for('tasks_list') }}" id="tasksFilterForm" class="row g-2 align-items-end">
+            <input type="hidden" name="view" value="{{ view_mode }}">
+            <input type="hidden" name="q" id="filterFormSearchHidden" value="{{ search_q }}">
+            <div class="col-md-3">
+                <label class="form-label small text-muted mb-1">Проект</label>
+                <select name="project_id" class="form-select form-select-sm">
+                    <option value="">Все проекты</option>
+                    {% for p in projects %}
+                    <option value="{{ p.id }}" {% if selected_project == p.id %}selected{% endif %}>{{ p.code }} · {{ p.title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small text-muted mb-1">Исполнитель</label>
+                <select name="assignee_id" class="form-select form-select-sm js-avatar-select" data-select-variant="sm" aria-label="Фильтр по исполнителю">
+                    <option value="" data-empty-icon="bi-people">Все сотрудники</option>
+                    {% for u in users %}
+                    <option value="{{ u.id }}"
+                            data-initials="{{ u.initials }}"
+                            data-avatar-bg="{{ u.avatar_bg }}"
+                            data-avatar-fg="{{ u.avatar_fg }}"
+                            data-subtitle="{{ u.position }} · {{ u.department }}"
+                            {% if selected_assignee == u.id %}selected{% endif %}>{{ u.full_name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">Статус</label>
+                <select name="status" class="form-select form-select-sm">
+                    <option value="">Любой</option>
+                    <option value="new" {% if selected_status == 'new' %}selected{% endif %}>Новая</option>
+                    <option value="in_progress" {% if selected_status == 'in_progress' %}selected{% endif %}>В работе</option>
+                    <option value="review" {% if selected_status == 'review' %}selected{% endif %}>На проверке</option>
+                    <option value="done" {% if selected_status == 'done' %}selected{% endif %}>Завершена</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small text-muted mb-1">Приоритет</label>
+                <select name="priority" class="form-select form-select-sm">
+                    <option value="">Любой</option>
+                    <option value="low" {% if selected_priority == 'low' %}selected{% endif %}>Низкий</option>
+                    <option value="medium" {% if selected_priority == 'medium' %}selected{% endif %}>Средний</option>
+                    <option value="high" {% if selected_priority == 'high' %}selected{% endif %}>Высокий</option>
+                    <option value="critical" {% if selected_priority == 'critical' %}selected{% endif %}>Критический</option>
+                </select>
+            </div>
+            <div class="col-md-2 d-flex gap-1">
+                <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Применить</button>
+                <a href="{{ url_for('tasks_list', view=view_mode) }}" class="btn btn-outline-secondary btn-sm" title="Сбросить все фильтры">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if view_mode == 'kanban' %}
+<!-- ==================== 1. КАНБАН-ДОСКА ==================== -->
+<div class="kanban-board">
+    {% set col_defs = [
+        ('new', 'Новые', 'secondary'),
+        ('in_progress', 'В работе', 'primary'),
+        ('review', 'На проверке', 'warning'),
+        ('done', 'Завершены', 'success')
+    ] %}
+    {% for col_key, col_title, col_color in col_defs %}
+    <div class="kanban-col kanban-col-{{ col_key }}">
+        <div class="kanban-col-header">
+            <div>
+                <div class="d-flex align-items-center gap-1">
+                    <span class="badge bg-{{ col_color }}" style="font-size: 0.55rem;">●</span>
+                    <span>{{ col_title }}</span>
+                </div>
+                <div class="kanban-meta-strip mt-1">
+                    <span class="col-count">{{ kanban_columns[col_key]|length }}</span> задач ·
+                    <span class="col-hours">{{ kanban_hours[col_key] }}ч</span>
+                </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-light border py-0 px-2 text-muted"
+                    data-bs-toggle="modal" data-bs-target="#createTaskModal" title="Добавить задачу">
+                <i class="bi bi-plus"></i>
+            </button>
+        </div>
+        <div class="kanban-dropzone" data-status="{{ col_key }}">
+            {% for t in kanban_columns[col_key] %}
+            <div class="kanban-card" draggable="true" data-task-id="{{ t.id }}" data-hours="{{ t.estimated_hours or 0 }}">
+                <div class="d-flex justify-content-between align-items-start gap-1 mb-1">
+                    <div class="d-flex flex-wrap gap-1 js-kanban-badges">
+                        <span class="badge bg-{{ t.priority_badge }} js-kanban-prio" style="font-size: 0.7rem;">{{ t.priority_label }}</span>
+                        {% if t.is_blocked %}
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle js-kanban-blocked" style="font-size: 0.68rem;" title="Ожидает завершения предыдущей задачи">
+                            <i class="bi bi-lock-fill"></i> Ждёт
+                        </span>
+                        {% endif %}
+                    </div>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-primary py-0 px-2 flex-shrink-0 js-open-task-btn"
+                            style="font-size: 0.72rem;"
+                            data-open-task="{{ t.id }}"
+                            title="Открыть задачу: редактирование, подзадачи и чат">
+                        <i class="bi bi-pencil-square me-1"></i>Открыть
+                    </button>
+                </div>
+
+                <div class="fw-semibold small mb-1 js-kanban-title kanban-card-title">{{ t.title }}</div>
+
+                {% if t.project %}
+                <div class="text-muted mb-1 js-kanban-project" style="font-size: 0.74rem;">
+                    Проект: {{ t.project.code }} · {{ t.project.title }}
+                </div>
+                {% endif %}
+
+                {% if t.predecessors %}
+                <div class="text-primary mb-2" style="font-size: 0.72rem;">
+                    <i class="bi bi-diagram-3"></i> Вытекает из: {% for p in t.predecessors %}#{{ p.id }}{% if not loop.last %}, {% endif %}{% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="d-flex justify-content-between align-items-center mb-1" style="font-size: 0.72rem;">
+                    <span class="text-muted js-card-progress">{{ t.progress }}%</span>
+                    <span class="{% if t.is_overdue %}text-danger fw-bold{% else %}text-muted{% endif %} js-kanban-due">
+                        <i class="bi bi-calendar-event"></i> {{ t.due_date.strftime('%d.%m.%Y') }}
+                    </span>
+                </div>
+                <div class="progress mb-2" style="height: 4px;">
+                    <div class="progress-bar {% if t.status == 'done' %}bg-success{% endif %}" style="width: {{ t.progress }}%;"></div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center pt-1 border-top">
+                    <div class="d-flex align-items-center gap-1">
+                        <span class="avatar-circle js-kanban-avatar" style="width: 24px; height: 24px; font-size: 0.65rem; {{ t.assignee.avatar_style }}">{{ t.assignee.initials }}</span>
+                        <span class="small text-muted js-kanban-assignee" style="font-size: 0.75rem;">{{ t.assignee.full_name.split()[0] }}</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 text-muted" style="font-size: 0.72rem;">
+                        <span title="Подзадачи"><i class="bi bi-check2-square"></i> <span class="js-collab-chk-count" data-task-id="{{ t.id }}">{{ t.checklist_stats.done }}/{{ t.checklist_stats.total }}</span></span>
+                        <span title="Сообщения в чате"><i class="bi bi-chat-dots"></i> <span class="js-collab-cmt-count" data-task-id="{{ t.id }}">{{ t.comments_count }}</span></span>
+                        <span class="js-kanban-hours"><i class="bi bi-clock"></i> {{ t.estimated_hours|int }}ч</span>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+{% elif view_mode == 'list' %}
+<!-- ==================== 2. СПИСОК ЗАДАЧ (С БЫСТРЫМ INLINE-РЕДАКТИРОВАНИЕМ) ==================== -->
+<div class="crm-card overflow-hidden">
+    <div class="px-3 py-2 bg-light border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
+        <span>
+            <i class="bi bi-lightning-charge-fill text-primary"></i>
+            <strong>Удобная работа с задачами:</strong> нажмите на название задачи или кнопку «Открыть», чтобы сразу увидеть параметры, даты, подзадачи и чат. Поля в строке тоже сохраняются мгновенно.
+        </span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small inline-edit-table" id="tasksListTable">
+            <thead class="table-light">
+                <tr>
+                    <th style="width: 56px;">ID</th>
+                    <th style="min-width: 245px;">Задача / Проект / Связи</th>
+                    <th style="min-width: 215px;">Исполнитель</th>
+                    <th style="width: 132px;">Приоритет</th>
+                    <th style="width: 142px;">Статус</th>
+                    <th style="width: 132px;">Прогресс</th>
+                    <th style="width: 142px;">Дата начала</th>
+                    <th style="width: 142px;">Срок сдачи</th>
+                    <th class="text-end" style="width: 170px;">Задача</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in tasks %}
+                <tr data-task-id="{{ t.id }}" class="js-inline-task-row">
+                    <td class="text-muted fw-medium">
+                        <a href="#" class="text-muted text-decoration-none" data-open-task="{{ t.id }}" title="Открыть задачу">#{{ t.id }}</a>
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-start gap-1">
+                            <div class="inline-title-wrap flex-grow-1">
+                                <span class="fw-semibold text-dark task-title-open-link js-inline-title-display"
+                                      data-open-task="{{ t.id }}"
+                                      tabindex="0"
+                                      role="button"
+                                      title="Нажмите, чтобы открыть задачу (даты, проект, подзадачи, чат)">{{ t.title }}</span>
+                            </div>
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle js-blocked-badge {% if not t.is_blocked %}d-none{% endif %}" title="Ожидает завершения предшествующей задачи">
+                                <i class="bi bi-lock-fill"></i> Ожидает
+                            </span>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2 mt-1" style="font-size: 0.75rem;">
+                            <div class="d-inline-flex align-items-center gap-1">
+                                <i class="bi bi-folder2 text-muted"></i>
+                                <select class="form-select form-select-sm inline-project-select js-inline-field" data-field="project_id" aria-label="Проект">
+                                    <option value="">Без проекта</option>
+                                    {% for p in projects %}
+                                    <option value="{{ p.id }}" {% if t.project_id == p.id %}selected{% endif %}>{{ p.code }} · {{ p.title }}</option>
+                                    {% endfor %}
+                                </select>
+                                <a href="{{ url_for('project_detail', project_id=t.project.id) if t.project else '#' }}"
+                                   class="text-muted text-decoration-none js-inline-project-link {% if not t.project %}d-none{% endif %}"
+                                   title="Открыть карточку проекта">
+                                    <i class="bi bi-box-arrow-up-right"></i>
+                                </a>
+                            </div>
+                            {% if t.predecessors %}
+                            <span class="text-primary">
+                                <i class="bi bi-diagram-3"></i> Вытекает из: {% for p in t.predecessors %}#{{ p.id }} ({{ p.title[:22] }}…){% if not loop.last %}, {% endif %}{% endfor %}
+                            </span>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm inline-select-subtle js-inline-field js-avatar-select" data-field="assignee_id" data-select-variant="inline" aria-label="Исполнитель">
+                            {% for u in users %}
+                            <option value="{{ u.id }}"
+                                    data-initials="{{ u.initials }}"
+                                    data-avatar-bg="{{ u.avatar_bg }}"
+                                    data-avatar-fg="{{ u.avatar_fg }}"
+                                    data-subtitle="{{ u.position }} · {{ u.department }}{% if not u.is_active_user %} (неактивен){% endif %}"
+                                    {% if t.assignee_id == u.id %}selected{% endif %}>{{ u.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm inline-pill-select priority-{{ t.priority }} js-inline-field js-inline-priority" data-field="priority" aria-label="Приоритет">
+                            <option value="low" {% if t.priority == 'low' %}selected{% endif %}>Низкий</option>
+                            <option value="medium" {% if t.priority == 'medium' %}selected{% endif %}>Средний</option>
+                            <option value="high" {% if t.priority == 'high' %}selected{% endif %}>Высокий</option>
+                            <option value="critical" {% if t.priority == 'critical' %}selected{% endif %}>Критический</option>
+                        </select>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm inline-pill-select status-{{ t.status }} js-inline-field js-inline-status" data-field="status" aria-label="Статус">
+                            <option value="new" {% if t.status == 'new' %}selected{% endif %}>Новая</option>
+                            <option value="in_progress" {% if t.status == 'in_progress' %}selected{% endif %}>В работе</option>
+                            <option value="review" {% if t.status == 'review' %}selected{% endif %}>На проверке</option>
+                            <option value="done" {% if t.status == 'done' %}selected{% endif %}>Завершена</option>
+                        </select>
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <input type="range" class="form-range crm-progress-range inline-progress-range js-inline-progress" min="0" max="100" step="5" value="{{ t.progress }}" style="--progress-pct: {{ t.progress }}%; --progress-fill-color: {% if t.progress >= 100 %}#16a34a{% elif t.progress <= 0 %}#64748b{% elif t.progress < 35 %}#f59e0b{% else %}#2563eb{% endif %};" aria-label="Прогресс выполнения">
+                            <span class="text-muted fw-semibold js-inline-progress-label" style="min-width: 34px; text-align: right;">{{ t.progress }}%</span>
+                        </div>
+                    </td>
+                    <td>
+                        <input type="date" class="form-control form-control-sm inline-date-input js-inline-date"
+                               data-field="start_date" value="{{ t.start_date.isoformat() }}" aria-label="Дата начала">
+                    </td>
+                    <td>
+                        <input type="date" class="form-control form-control-sm inline-date-input js-inline-date {% if t.is_overdue %}is-overdue{% endif %}"
+                               data-field="due_date" value="{{ t.due_date.isoformat() }}" min="{{ t.start_date.isoformat() }}" aria-label="Срок сдачи">
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
+                                data-open-task="{{ t.id }}"
+                                title="Открыть задачу: редактирование, подзадачи и чат">
+                            <i class="bi bi-pencil-square"></i>
+                            <span>Открыть</span>
+                            <span class="badge bg-primary-subtle text-primary rounded-pill ms-1" style="font-size: 0.68rem;">
+                                <i class="bi bi-check2-square"></i> <span class="js-collab-chk-count" data-task-id="{{ t.id }}">{{ t.checklist_stats.done }}/{{ t.checklist_stats.total }}</span>
+                                ·
+                                <i class="bi bi-chat-dots"></i> <span class="js-collab-cmt-count" data-task-id="{{ t.id }}">{{ t.comments_count }}</span>
+                            </span>
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Задачи не найдены. Создайте первую задачу!</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% elif view_mode == 'gantt' %}
+<!-- ==================== 3. ДИАГРАММА ГАНТА И СВЯЗИ ==================== -->
+<div class="crm-card p-3 mb-3">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="small fw-bold text-muted text-uppercase">
+            <i class="bi bi-link-45deg text-primary"></i> Связать задачи (в том числе из разных проектов)
+        </span>
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="autoCascadeCheck" checked>
+            <label class="form-check-label small text-muted" for="autoCascadeCheck">Плавный автосдвиг дат при связи</label>
+        </div>
+    </div>
+    <form method="POST" action="{{ url_for('task_dependency_create_form') }}" id="createDepForm" class="row g-2 align-items-end">
+        <input type="hidden" name="return_to" value="{{ request.full_path }}">
+        <div class="col-md-5">
+            <label class="form-label small text-muted mb-1">1. Задача-источник (предшественник)</label>
+            <select name="predecessor_id" id="predSelect" class="form-select form-select-sm" required>
+                <option value="">Выберите задачу...</option>
+                {% for t in all_tasks_for_select %}
+                <option value="{{ t.id }}">[{{ t.project.code if t.project else 'БЕЗ-ПР' }}] #{{ t.id }} {{ t.title }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-5">
+            <label class="form-label small text-muted mb-1">2. Вытекающая задача (любой проект)</label>
+            <select name="successor_id" id="succSelect" class="form-select form-select-sm" required>
+                <option value="">Выберите задачу...</option>
+                {% for t in all_tasks_for_select %}
+                <option value="{{ t.id }}">[{{ t.project.code if t.project else 'БЕЗ-ПР' }}] #{{ t.id }} {{ t.title }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <input type="hidden" name="auto_align" value="1">
+            <button type="submit" class="btn btn-primary btn-sm w-100">
+                <i class="bi bi-plus-lg"></i> Связать
+            </button>
+        </div>
+    </form>
+</div>
+
+<div class="d-flex flex-wrap gap-3 mb-2 small text-muted align-items-center">
+    <span><span class="badge bg-primary">■</span> В работе / Новая</span>
+    <span><span class="badge bg-warning text-dark">■</span> На проверке</span>
+    <span><span class="badge bg-success">■</span> Завершена</span>
+    <span><span class="badge" style="background:#7c3aed;">■</span> Ожидает предшественника</span>
+    <span><span class="badge bg-danger">■</span> Просрочена</span>
+    <span class="ms-lg-auto text-primary fw-semibold">
+        <i class="bi bi-record-circle"></i> Кружочек — связь · <i class="bi bi-pencil-square"></i> Двойной клик — редактировать · <i class="bi bi-mouse"></i> ПКМ — удалить связь
+    </span>
+</div>
+
+<div id="crossProjectDropZone" class="cross-project-dropzone d-none mb-2">
+    <i class="bi bi-folder-symlink me-1"></i>
+    Отпустите связь здесь, чтобы выбрать задачу из другого проекта (если она скрыта фильтром или находится ниже)
+</div>
+
+<div class="gantt-wrapper p-2 mb-4" id="ganttContainer">
+    {% if gantt_tasks %}
+    <svg id="ganttChart"></svg>
+    {% else %}
+    <div class="text-center text-muted py-5">Нет задач для отображения на диаграмме Ганта.</div>
+    {% endif %}
+</div>
+
+<div id="ganttDragTooltip" class="gantt-drag-tooltip d-none"></div>
+<div id="ganttContextMenu" class="gantt-context-menu d-none"></div>
+
+<!-- Таблица текущих зависимостей -->
+<div class="crm-card overflow-hidden">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0">
+            <i class="bi bi-diagram-3 text-primary me-1"></i> Активные связи между задачами (<span id="depLinksCount">{{ dependency_links|length }}</span>)
+        </h6>
+        <span class="text-muted small">Правый клик по стрелке на графике или кнопка «Разорвать» удаляет связь</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Задача-источник (предшественник)</th>
+                    <th class="text-center" style="width: 50px;">Связь</th>
+                    <th>Вытекающая задача (зависимая)</th>
+                    <th>Тип и состояние цепочки</th>
+                    <th class="text-end">Действие</th>
+                </tr>
+            </thead>
+            <tbody id="depLinksTbody">
+                {% for link in dependency_links %}
+                <tr data-dep-id="{{ link.id }}">
+                    <td>
+                        <div class="fw-semibold">
+                            <span class="text-muted">#{{ link.predecessor.id }}</span>
+                            {% if link.predecessor.project %}<span class="badge bg-light text-dark border">{{ link.predecessor.project.code }}</span>{% endif %}
+                            {{ link.predecessor.title }}
+                        </div>
+                        <div class="text-muted" style="font-size: 0.75rem;">
+                            {{ link.predecessor.assignee.full_name }} · Срок: {{ link.predecessor.due_date.strftime('%d.%m.%Y') }}
+                            <span class="badge bg-{{ link.predecessor.status_badge }} ms-1">{{ link.predecessor.status_label }}</span>
+                        </div>
+                    </td>
+                    <td class="text-center text-primary fs-5">
+                        <i class="bi bi-arrow-right-circle-fill"></i>
+                    </td>
+                    <td>
+                        <div class="fw-semibold">
+                            <span class="text-muted">#{{ link.successor.id }}</span>
+                            {% if link.successor.project %}<span class="badge bg-light text-dark border">{{ link.successor.project.code }}</span>{% endif %}
+                            {{ link.successor.title }}
+                        </div>
+                        <div class="text-muted" style="font-size: 0.75rem;">
+                            {{ link.successor.assignee.full_name }} · Старт: {{ link.successor.start_date.strftime('%d.%m.%Y') }}
+                            <span class="badge bg-{{ link.successor.status_badge }} ms-1">{{ link.successor.status_label }}</span>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="d-flex flex-wrap gap-1">
+                            {% if link.predecessor.project_id != link.successor.project_id %}
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                                <i class="bi bi-folder-symlink"></i> Межпроектная ({{ link.predecessor.project.code if link.predecessor.project else '—' }} → {{ link.successor.project.code if link.successor.project else '—' }})
+                            </span>
+                            {% endif %}
+                            {% if link.predecessor.status == 'done' %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                <i class="bi bi-unlock"></i> Источник завершён
+                            </span>
+                            {% else %}
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                                <i class="bi bi-hourglass-split"></i> Ожидает #{{ link.predecessor.id }}
+                            </span>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-sm btn-outline-danger js-delete-dep-btn" data-dep-id="{{ link.id }}" title="Разорвать связь">
+                            <i class="bi bi-scissors"></i> Разорвать
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="text-center text-muted py-4">
+                        Связи между задачами пока не заданы. Потяните за кружочек в конце любой полосы задачи на графике или выберите задачи в форме выше.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% elif view_mode == 'calendar' %}
+<!-- ==================== 4. КАЛЕНДАРЬ ЗАДАЧ И СОБЫТИЙ ==================== -->
+<div class="crm-card p-3 mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="calOnlyMy">
+            <label class="form-check-label small fw-semibold" for="calOnlyMy">Показать только мои задачи</label>
+        </div>
+        <div class="small text-muted">
+            <span class="badge bg-primary">■</span> Событие / В работе
+            <span class="badge bg-warning text-dark ms-2">■</span> На проверке
+            <span class="badge bg-success ms-2">■</span> Выполнено
+            <span class="badge bg-danger ms-2">■</span> Просрочено
+        </div>
+    </div>
+</div>
+
+<div class="crm-card p-3">
+    <div id="crmCalendar"></div>
+</div>
+{% endif %}
+
+<!-- ==================== ОБЩИЕ МОДАЛЬНЫЕ ОКНА ==================== -->
+
+<!-- Модальное окно создания задачи -->
+<div class="modal fade" id="createTaskModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('task_create') }}" class="modal-content js-task-form">
+            <input type="hidden" name="return_to" value="{{ request.full_path }}">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Постановка новой задачи</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Название задачи *</label>
+                    <input type="text" name="title" class="form-control" placeholder="Что нужно сделать?" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Описание</label>
+                    <textarea name="description" class="form-control" rows="2" placeholder="Подробности и чек-лист..."></textarea>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Проект</label>
+                        <select name="project_id" class="form-select">
+                            <option value="">Без проекта</option>
+                            {% for p in projects %}
+                            <option value="{{ p.id }}" {% if selected_project == p.id %}selected{% endif %}>{{ p.code }} · {{ p.title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Исполнитель</label>
+                        <select name="assignee_id" class="form-select js-avatar-select" aria-label="Исполнитель">
+                            {% for u in users if u.is_active_user %}
+                            <option value="{{ u.id }}"
+                                    data-initials="{{ u.initials }}"
+                                    data-avatar-bg="{{ u.avatar_bg }}"
+                                    data-avatar-fg="{{ u.avatar_fg }}"
+                                    data-subtitle="{{ u.position }} · {{ u.department }}"
+                                    {% if u.id == current_user.id %}selected{% endif %}>{{ u.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Статус</label>
+                        <select name="status" class="form-select js-task-status-select">
+                            <option value="new" selected>Новая</option>
+                            <option value="in_progress">В работе</option>
+                            <option value="review">На проверке</option>
+                            <option value="done">Завершена</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Приоритет</label>
+                        <select name="priority" class="form-select">
+                            <option value="low">Низкий</option>
+                            <option value="medium" selected>Средний</option>
+                            <option value="high">Высокий</option>
+                            <option value="critical">Критический</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Вытекает из задачи (необязательно)</label>
+                    <select name="predecessor_id" class="form-select">
+                        <option value="">Независимая задача</option>
+                        {% for cand in all_tasks_for_select %}
+                        <option value="{{ cand.id }}">#{{ cand.id }} {% if cand.project %}[{{ cand.project.code }}]{% endif %} {{ cand.title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Начало проекта</label>
+                        <input type="date" name="start_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Конец проекта</label>
+                        <input type="date" name="due_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-8">
+                        <label class="form-label small fw-semibold d-flex justify-content-between align-items-center mb-1">
+                            <span>Начальный прогресс</span>
+                            <span class="badge bg-secondary js-progress-value">0%</span>
+                        </label>
+                        <input type="range" name="progress" class="form-range crm-progress-range js-task-progress-range" min="0" max="100" step="5" value="0" style="--progress-pct: 0%; --progress-fill-color: #64748b;">
+                        <div class="d-flex gap-1 mt-1">
+                            {% for pct in [0, 25, 50, 75, 100] %}
+                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 js-progress-preset" data-val="{{ pct }}" style="font-size: 0.7rem;">{{ pct }}%</button>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-semibold">Оценка (ч)</label>
+                        <input type="number" name="estimated_hours" class="form-control form-control-sm" value="8" min="1" step="1">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Поставить задачу</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Модальное окно быстрого связывания задач (доступно из любой подвкладки) -->
+<div class="modal fade" id="quickLinkModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('task_dependency_create_form') }}" class="modal-content">
+            <input type="hidden" name="return_to" value="{{ request.full_path }}">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">
+                    <i class="bi bi-diagram-3 text-primary me-1"></i> Создать зависимость между задачами
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="auto_align" value="1">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">1. Задача-источник (предшественник)</label>
+                    <select name="predecessor_id" class="form-select" required>
+                        <option value="">Выберите задачу...</option>
+                        {% for cand in all_tasks_for_select %}
+                        <option value="{{ cand.id }}">[{{ cand.project.code if cand.project else 'БЕЗ-ПР' }}] #{{ cand.id }} {{ cand.title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label small fw-semibold">2. Вытекающая задача (зависимая)</label>
+                    <select name="successor_id" class="form-select" required>
+                        <option value="">Выберите задачу...</option>
+                        {% for cand in all_tasks_for_select %}
+                        <option value="{{ cand.id }}">[{{ cand.project.code if cand.project else 'БЕЗ-ПР' }}] #{{ cand.id }} {{ cand.title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Создать связь</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Модальное окно создания события в календаре -->
+<div class="modal fade" id="createEventModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('calendar_event_create') }}" class="modal-content">
+            <input type="hidden" name="return_to" value="{{ request.full_path }}">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Новое событие в календаре</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Название события *</label>
+                    <input type="text" name="title" class="form-control" placeholder="Например: Планёрка отдела разработки" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Тип</label>
+                        <select name="event_type" class="form-select">
+                            <option value="meeting">Встреча / Планёрка</option>
+                            <option value="milestone">Контрольная точка</option>
+                            <option value="release">Релиз</option>
+                            <option value="personal">Личное</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Цвет метки</label>
+                        <input type="color" name="color" class="form-control form-control-color w-100" value="#2563eb">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Проект (необязательно)</label>
+                    <select name="project_id" class="form-select">
+                        <option value="">Без привязки к проекту</option>
+                        {% for p in projects %}
+                        <option value="{{ p.id }}" {% if selected_project == p.id %}selected{% endif %}>{{ p.code }} · {{ p.title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Начало</label>
+                        <input type="datetime-local" name="start_datetime" id="evStartInput" class="form-control" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Окончание</label>
+                        <input type="datetime-local" name="end_datetime" id="evEndInput" class="form-control" required>
+                    </div>
+                </div>
+                <div>
+                    <label class="form-label small fw-semibold">Описание</label>
+                    <textarea name="description" class="form-control" rows="2"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Единое окно работы с задачей подключается глобально из base.html (#taskCollabModal) -->
+
+{% if view_mode == 'gantt' %}
+<!-- Модальное окно межпроектной связи при сбросе за границу графика -->
+<div class="modal fade" id="crossProjectLinkModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('task_dependency_create_form') }}" id="crossProjectModalForm" class="modal-content">
+            <input type="hidden" name="return_to" value="{{ request.full_path }}">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">
+                    <i class="bi bi-folder-symlink text-primary me-1"></i> Связать с задачей другого проекта
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="predecessor_id" id="modalPredId">
+                <input type="hidden" name="auto_align" value="1">
+                <div class="mb-3">
+                    <label class="form-label small text-muted mb-1">Задача-источник (откуда тянется связь):</label>
+                    <div class="p-2 bg-light border rounded fw-semibold small" id="modalPredLabel"></div>
+                </div>
+                <div>
+                    <label class="form-label small fw-semibold mb-1">Выберите целевую задачу (в любом проекте):</label>
+                    <select name="successor_id" id="modalSuccSelect" class="form-select" required>
+                        <option value="">Выберите задачу...</option>
+                        {% for t in all_tasks_for_select %}
+                        <option value="{{ t.id }}">
+                            [{{ t.project.code if t.project else 'БЕЗ-ПР' }} · {{ t.project.title if t.project else 'Без проекта' }}] #{{ t.id }} {{ t.title }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Создать связь</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% elif view_mode == 'calendar' %}
+<!-- Модальное окно просмотра элемента календаря -->
+<div class="modal fade" id="inspectCalModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold" id="inspectTitle">Детали</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body small" id="inspectBody"></div>
+            <div class="modal-footer" id="inspectFooter">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Закрыть</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Синхронизация строки поиска со скрытым полем в панели фильтров
+const toolbarSearchInput = document.getElementById("taskToolbarSearchInput");
+const filterForm = document.getElementById("tasksFilterForm");
+const filterHiddenQ = document.getElementById("filterFormSearchHidden");
+if (toolbarSearchInput && filterForm && filterHiddenQ) {
+    filterForm.addEventListener("submit", () => {
+        filterHiddenQ.value = toolbarSearchInput.value;
+    });
+}
+</script>
+
+{% if view_mode == 'gantt' %}
+<script src="https://cdn.jsdelivr.net/npm/frappe-gantt@0.6.1/dist/frappe-gantt.min.js"></script>
+<script>
+let tasksData = {{ gantt_tasks | tojson }};
+let dependencyLinksData = {{ dependency_links_json | tojson }};
+
+const tasksById = {};
+function rebuildTasksIndex() {
+    Object.keys(tasksById).forEach(k => delete tasksById[k]);
+    tasksData.forEach(t => { tasksById[String(t.id)] = t; });
+}
+rebuildTasksIndex();
+
+let ganttInstance = null;
+let currentViewMode = "Week";
+let dragLinkState = null;
+
+function createSvgElement(tag, attrs = {}) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, v);
+    }
+    return el;
+}
+
+function clientToSvgPoint(svgEl, clientX, clientY) {
+    const pt = svgEl.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const ctm = svgEl.getScreenCTM();
+    if (!ctm) return { x: 0, y: 0 };
+    return pt.matrixTransform(ctm.inverse());
+}
+
+function escapeHtml(str) {
+    const div = document.createElement("div");
+    div.textContent = str ?? "";
+    return div.innerHTML;
+}
+
+window.openGanttTaskEdit = function(taskId) {
+    if (typeof window.openTaskModal === "function") {
+        window.openTaskModal(taskId);
+    }
+};
+
+// ==================== КОНТЕКСТНОЕ МЕНЮ (ПКМ) ====================
+
+const contextMenuEl = document.getElementById("ganttContextMenu");
+
+function hideContextMenu() {
+    if (!contextMenuEl) return;
+    contextMenuEl.classList.add("d-none");
+    contextMenuEl.innerHTML = "";
+    document.querySelectorAll(".arrow-hover-delete").forEach(el => el.classList.remove("arrow-hover-delete"));
+}
+
+document.addEventListener("click", (e) => {
+    if (contextMenuEl && !contextMenuEl.contains(e.target)) {
+        hideContextMenu();
+    }
+});
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+        hideContextMenu();
+    }
+});
+
+function showArrowContextMenu(clientX, clientY, linkObj, visibleArrowPath) {
+    if (!contextMenuEl || !linkObj) return;
+    hideContextMenu();
+
+    if (visibleArrowPath) {
+        visibleArrowPath.classList.add("arrow-hover-delete");
+    }
+
+    const crossBadge = linkObj.is_cross_project
+        ? `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1">Межпроектная</span>`
+        : "";
+
+    contextMenuEl.innerHTML = `
+        <div class="gantt-context-menu-header">
+            <div class="fw-bold text-dark mb-1">
+                Связь между задачами ${crossBadge}
+            </div>
+            <div>
+                <span class="badge bg-light text-dark border">${escapeHtml(linkObj.predecessor_project_code)}</span>
+                #${linkObj.predecessor_id} ${escapeHtml(linkObj.predecessor_title)}
+            </div>
+            <div class="text-primary my-1"><i class="bi bi-arrow-down"></i> ведёт к</div>
+            <div>
+                <span class="badge bg-light text-dark border">${escapeHtml(linkObj.successor_project_code)}</span>
+                #${linkObj.successor_id} ${escapeHtml(linkObj.successor_title)}
+            </div>
+        </div>
+        <button type="button" class="gantt-context-menu-item danger" id="ctxDeleteSingleLinkBtn">
+            <i class="bi bi-trash3-fill"></i>
+            <span>Удалить эту связь</span>
+        </button>
+    `;
+
+    contextMenuEl.classList.remove("d-none");
+    const menuRect = contextMenuEl.getBoundingClientRect();
+    const left = Math.min(window.innerWidth - menuRect.width - 12, clientX);
+    const top = Math.min(window.innerHeight - menuRect.height - 12, clientY);
+    contextMenuEl.style.left = Math.max(8, left) + "px";
+    contextMenuEl.style.top = Math.max(8, top) + "px";
+
+    document.getElementById("ctxDeleteSingleLinkBtn").addEventListener("click", () => {
+        hideContextMenu();
+        deleteDependencyAjax(linkObj.id);
+    });
+}
+
+function showTaskLinksContextMenu(clientX, clientY, taskId) {
+    if (!contextMenuEl) return;
+    const tid = Number(taskId);
+    const relatedLinks = dependencyLinksData.filter(
+        l => Number(l.predecessor_id) === tid || Number(l.successor_id) === tid
+    );
+    if (relatedLinks.length === 0) return;
+
+    hideContextMenu();
+    const taskObj = tasksById[String(taskId)];
+
+    let itemsHtml = relatedLinks.map(link => {
+        const isOutgoing = Number(link.predecessor_id) === tid;
+        const dirLabel = isOutgoing
+            ? `→ [${escapeHtml(link.successor_project_code)}] #${link.successor_id} ${escapeHtml(link.successor_title)}`
+            : `← [${escapeHtml(link.predecessor_project_code)}] #${link.predecessor_id} ${escapeHtml(link.predecessor_title)}`;
+        return `
+            <button type="button" class="gantt-context-menu-item danger js-ctx-del-link" data-dep-id="${link.id}">
+                <i class="bi bi-scissors"></i>
+                <span class="text-truncate" title="${dirLabel}">Удалить связь ${dirLabel}</span>
+            </button>
+        `;
+    }).join("");
+
+    contextMenuEl.innerHTML = `
+        <div class="gantt-context-menu-header">
+            <div class="fw-bold text-dark text-truncate">${escapeHtml(taskObj ? taskObj.name : "Задача #" + taskId)}</div>
+            <div>Связей у задачи: ${relatedLinks.length}</div>
+        </div>
+        ${itemsHtml}
+    `;
+
+    contextMenuEl.classList.remove("d-none");
+    const menuRect = contextMenuEl.getBoundingClientRect();
+    const left = Math.min(window.innerWidth - menuRect.width - 12, clientX);
+    const top = Math.min(window.innerHeight - menuRect.height - 12, clientY);
+    contextMenuEl.style.left = Math.max(8, left) + "px";
+    contextMenuEl.style.top = Math.max(8, top) + "px";
+
+    contextMenuEl.querySelectorAll(".js-ctx-del-link").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const depId = btn.getAttribute("data-dep-id");
+            hideContextMenu();
+            deleteDependencyAjax(depId);
+        });
+    });
+}
+
+// ==================== НАВЕСКА КРУЖОЧКОВ И ОБРАБОТЧИКОВ СТРЕЛОК ====================
+
+function attachGanttInteractions(svgEl) {
+    if (!svgEl) return;
+
+    svgEl.querySelectorAll(".gantt-connector-port, .gantt-arrow-hit").forEach(el => el.remove());
+
+    let defs = svgEl.querySelector("defs");
+    if (!defs) {
+        defs = createSvgElement("defs");
+        svgEl.insertBefore(defs, svgEl.firstChild);
+    }
+    if (!svgEl.querySelector("#ganttLiveArrowHead")) {
+        const marker = createSvgElement("marker", {
+            id: "ganttLiveArrowHead",
+            markerWidth: "10",
+            markerHeight: "10",
+            refX: "8",
+            refY: "3.5",
+            orient: "auto",
+            markerUnits: "strokeWidth"
+        });
+        marker.appendChild(createSvgElement("polygon", {
+            points: "0 0, 9 3.5, 0 7",
+            fill: "#2563eb"
+        }));
+        defs.appendChild(marker);
+    }
+    if (!svgEl.querySelector("#ganttValidArrowHead")) {
+        const markerOk = createSvgElement("marker", {
+            id: "ganttValidArrowHead",
+            markerWidth: "10",
+            markerHeight: "10",
+            refX: "8",
+            refY: "3.5",
+            orient: "auto",
+            markerUnits: "strokeWidth"
+        });
+        markerOk.appendChild(createSvgElement("polygon", {
+            points: "0 0, 9 3.5, 0 7",
+            fill: "#10b981"
+        }));
+        defs.appendChild(markerOk);
+    }
+
+    const linkLookup = {};
+    dependencyLinksData.forEach(l => {
+        linkLookup[`${l.predecessor_id}->${l.successor_id}`] = l;
+    });
+
+    const arrowItems = (ganttInstance && Array.isArray(ganttInstance.arrows)) ? ganttInstance.arrows : [];
+    const tooltip = document.getElementById("ganttDragTooltip");
+
+    arrowItems.forEach(arrowObj => {
+        const pathEl = arrowObj.element;
+        const fromId = arrowObj.from_task?.task?.id || pathEl?.getAttribute("data-from");
+        const toId = arrowObj.to_task?.task?.id || pathEl?.getAttribute("data-to");
+        if (!pathEl || !fromId || !toId) return;
+
+        const linkObj = linkLookup[`${fromId}->${toId}`];
+        if (!linkObj) return;
+
+        const dAttr = pathEl.getAttribute("d");
+        if (!dAttr) return;
+
+        const hitPath = createSvgElement("path", {
+            d: dAttr,
+            class: "gantt-arrow-hit",
+            "data-dep-id": String(linkObj.id)
+        });
+
+        hitPath.addEventListener("mouseenter", (e) => {
+            if (dragLinkState) return;
+            pathEl.classList.add("arrow-hover-delete");
+            if (tooltip) {
+                tooltip.classList.remove("d-none", "valid-target", "invalid-target");
+                tooltip.innerHTML = `<i class="bi bi-mouse me-1 text-danger"></i> ПКМ — удалить связь: <strong>#${linkObj.predecessor_id} → #${linkObj.successor_id}</strong>`;
+                tooltip.style.left = Math.min(window.innerWidth - 375, e.clientX + 12) + "px";
+                tooltip.style.top = Math.min(window.innerHeight - 60, e.clientY + 12) + "px";
+            }
+        });
+
+        hitPath.addEventListener("mousemove", (e) => {
+            if (dragLinkState || !tooltip || tooltip.classList.contains("d-none")) return;
+            tooltip.style.left = Math.min(window.innerWidth - 375, e.clientX + 12) + "px";
+            tooltip.style.top = Math.min(window.innerHeight - 60, e.clientY + 12) + "px";
+        });
+
+        hitPath.addEventListener("mouseleave", () => {
+            pathEl.classList.remove("arrow-hover-delete");
+            if (!dragLinkState && tooltip) {
+                tooltip.classList.add("d-none");
+            }
+        });
+
+        const handleArrowRightClick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (tooltip) tooltip.classList.add("d-none");
+            showArrowContextMenu(e.clientX, e.clientY, linkObj, pathEl);
+        };
+
+        hitPath.addEventListener("contextmenu", handleArrowRightClick);
+        pathEl.addEventListener("contextmenu", handleArrowRightClick);
+
+        if (pathEl.parentNode) {
+            pathEl.parentNode.appendChild(hitPath);
+        }
+    });
+
+    const wrappers = svgEl.querySelectorAll(".bar-wrapper");
+    wrappers.forEach(wrapper => {
+        const taskId = wrapper.getAttribute("data-id");
+        const barRect = wrapper.querySelector(".bar");
+        if (!taskId || !barRect) return;
+
+        if (!wrapper.dataset.ctxBound) {
+            wrapper.dataset.ctxBound = "1";
+            wrapper.addEventListener("dblclick", (e) => {
+                e.stopPropagation();
+                window.openGanttTaskEdit(taskId);
+            });
+            wrapper.addEventListener("contextmenu", (e) => {
+                const tid = Number(wrapper.getAttribute("data-id"));
+                const hasLinks = dependencyLinksData.some(
+                    l => Number(l.predecessor_id) === tid || Number(l.successor_id) === tid
+                );
+                if (hasLinks) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    showTaskLinksContextMenu(e.clientX, e.clientY, tid);
+                }
+            });
+        }
+
+        const barX = parseFloat(barRect.getAttribute("x") || "0");
+        const barY = parseFloat(barRect.getAttribute("y") || "0");
+        const barW = parseFloat(barRect.getAttribute("width") || "0");
+        const barH = parseFloat(barRect.getAttribute("height") || "20");
+
+        const portX = barX + barW + 10;
+        const portY = barY + barH / 2;
+
+        const portGroup = createSvgElement("g", {
+            class: "gantt-connector-port",
+            "data-task-id": taskId
+        });
+
+        const titleEl = createSvgElement("title");
+        titleEl.textContent = "Потяните за кружочек, чтобы связать с задачей своего или другого проекта";
+        portGroup.appendChild(titleEl);
+
+        const stem = createSvgElement("line", {
+            class: "connector-stem",
+            x1: barX + barW,
+            y1: portY,
+            x2: portX - 5,
+            y2: portY
+        });
+
+        const circle = createSvgElement("circle", {
+            class: "connector-circle",
+            cx: portX,
+            cy: portY,
+            r: "6"
+        });
+
+        const dot = createSvgElement("circle", {
+            class: "connector-dot",
+            cx: portX,
+            cy: portY,
+            r: "2"
+        });
+
+        const hitArea = createSvgElement("circle", {
+            cx: portX,
+            cy: portY,
+            r: "14",
+            fill: "transparent"
+        });
+
+        portGroup.appendChild(stem);
+        portGroup.appendChild(circle);
+        portGroup.appendChild(dot);
+        portGroup.appendChild(hitArea);
+
+        portGroup.addEventListener("mousedown", (e) => {
+            if (e.button !== 0) return;
+            e.stopPropagation();
+            e.preventDefault();
+            hideContextMenu();
+            startDraggingConnection(svgEl, wrapper, portGroup, taskId, portX, portY, e);
+        });
+
+        wrapper.appendChild(portGroup);
+    });
+}
+
+// ==================== ПЛАВНЫЙ ПЕРЕЕЗД ЗАДАЧ (FLIP ANIMATION) ====================
+
+function snapshotBarPositions(svgEl) {
+    const positions = {};
+    if (!svgEl) return positions;
+    svgEl.querySelectorAll(".bar-wrapper").forEach(wrapper => {
+        const id = wrapper.getAttribute("data-id");
+        const bar = wrapper.querySelector(".bar");
+        if (id && bar) {
+            positions[String(id)] = {
+                x: parseFloat(bar.getAttribute("x") || "0"),
+                y: parseFloat(bar.getAttribute("y") || "0"),
+                width: parseFloat(bar.getAttribute("width") || "0")
+            };
+        }
+    });
+    return positions;
+}
+
+function applySmoothGanttUpdate(updatedTasks, newDependencyLinks, highlightedTargetId = null) {
+    const svgEl = document.getElementById("ganttChart");
+    const containerEl = document.getElementById("ganttContainer");
+    if (!svgEl || !ganttInstance) return;
+
+    const oldPositions = snapshotBarPositions(svgEl);
+    const prevScrollLeft = containerEl ? containerEl.scrollLeft : 0;
+
+    if (Array.isArray(updatedTasks)) {
+        const updatedMap = {};
+        updatedTasks.forEach(ut => { updatedMap[String(ut.id)] = ut; });
+        tasksData = tasksData.map(t => updatedMap[String(t.id)] ? updatedMap[String(t.id)] : t);
+        rebuildTasksIndex();
+
+        // Синхронизируем открытое единое окно задачи, если оно открыто для одной из обновлённых задач
+        updatedTasks.forEach(ut => {
+            if (typeof window.syncActiveTaskModal === "function") {
+                window.syncActiveTaskModal({
+                    id: ut.id,
+                    title: ut.raw_title,
+                    status: ut.status,
+                    status_label: ut.status_label,
+                    progress: ut.progress,
+                    start_date: ut.start,
+                    due_date: ut.end,
+                    is_blocked: ut.is_blocked,
+                });
+            }
+        });
+    }
+    if (Array.isArray(newDependencyLinks)) {
+        dependencyLinksData = newDependencyLinks;
+        renderDependencyTable(dependencyLinksData);
+    }
+
+    ganttInstance.refresh(tasksData);
+    if (containerEl) {
+        containerEl.scrollLeft = prevScrollLeft;
+    }
+
+    const arrowLayer = svgEl.querySelector(".arrow");
+    if (arrowLayer) {
+        arrowLayer.style.transition = "none";
+        arrowLayer.style.opacity = "0.18";
+    }
+
+    let anyMoved = false;
+    let focusTargetNewX = null;
+
+    svgEl.querySelectorAll(".bar-wrapper").forEach(wrapper => {
+        const id = String(wrapper.getAttribute("data-id") || "");
+        const bar = wrapper.querySelector(".bar");
+        const oldPos = oldPositions[id];
+        if (!bar || !oldPos) return;
+
+        const newX = parseFloat(bar.getAttribute("x") || "0");
+        const deltaX = oldPos.x - newX;
+
+        if (Math.abs(deltaX) > 1.5) {
+            anyMoved = true;
+            if (highlightedTargetId && String(highlightedTargetId) === id) {
+                focusTargetNewX = newX;
+            } else if (focusTargetNewX === null) {
+                focusTargetNewX = newX;
+            }
+
+            wrapper.style.transition = "none";
+            wrapper.style.transform = `translateX(${deltaX}px)`;
+            wrapper.classList.add("gantt-bar-sliding");
+
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    wrapper.style.transition = "transform 0.68s cubic-bezier(0.22, 1, 0.36, 1)";
+                    wrapper.style.transform = "translateX(0px)";
+                });
+            });
+        } else if (highlightedTargetId && String(highlightedTargetId) === id) {
+            wrapper.classList.add("gantt-bar-linked-pulse");
+            setTimeout(() => wrapper.classList.remove("gantt-bar-linked-pulse"), 800);
+        }
+    });
+
+    if (anyMoved && containerEl && focusTargetNewX !== null) {
+        const viewStart = containerEl.scrollLeft;
+        const viewEnd = viewStart + containerEl.clientWidth;
+        if (focusTargetNewX > viewEnd - 180 || focusTargetNewX < viewStart + 80) {
+            containerEl.scrollTo({
+                left: Math.max(0, focusTargetNewX - 220),
+                behavior: "smooth"
+            });
+        }
+    }
+
+    const finishDuration = anyMoved ? 700 : 60;
+    setTimeout(() => {
+        svgEl.querySelectorAll(".bar-wrapper").forEach(wrapper => {
+            wrapper.style.transition = "";
+            wrapper.style.transform = "";
+            wrapper.classList.remove("gantt-bar-sliding");
+        });
+        attachGanttInteractions(svgEl);
+        if (arrowLayer) {
+            arrowLayer.style.transition = "opacity 0.25s ease";
+            arrowLayer.style.opacity = "1";
+        }
+    }, finishDuration);
+}
+
+// ==================== ОБНОВЛЕНИЕ ТАБЛИЦЫ СВЯЗЕЙ ====================
+
+function renderDependencyTable(links) {
+    const tbody = document.getElementById("depLinksTbody");
+    const countEl = document.getElementById("depLinksCount");
+    if (countEl) countEl.textContent = String(links.length);
+    if (!tbody) return;
+
+    if (!links || links.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="5" class="text-center text-muted py-4">
+                    Связи между задачами пока не заданы. Потяните за кружочек в конце любой полосы задачи на графике или выберите задачи в форме выше.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = links.map(link => {
+        const crossBadge = link.is_cross_project
+            ? `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                   <i class="bi bi-folder-symlink"></i> Межпроектная (${escapeHtml(link.predecessor_project_code)} → ${escapeHtml(link.successor_project_code)})
+               </span>`
+            : "";
+        const stateBadge = link.predecessor_status === "done"
+            ? `<span class="badge bg-success-subtle text-success border border-success-subtle">
+                   <i class="bi bi-unlock"></i> Источник завершён
+               </span>`
+            : `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                   <i class="bi bi-hourglass-split"></i> Ожидает #${link.predecessor_id}
+               </span>`;
+
+        return `
+            <tr data-dep-id="${link.id}">
+                <td>
+                    <div class="fw-semibold">
+                        <span class="text-muted">#${link.predecessor_id}</span>
+                        <span class="badge bg-light text-dark border">${escapeHtml(link.predecessor_project_code)}</span>
+                        ${escapeHtml(link.predecessor_title)}
+                    </div>
+                    <div class="text-muted" style="font-size: 0.75rem;">
+                        ${escapeHtml(link.predecessor_assignee)} · Срок: ${escapeHtml(link.predecessor_due_date)}
+                        <span class="badge bg-${escapeHtml(link.predecessor_status_badge)} ms-1">${escapeHtml(link.predecessor_status_label)}</span>
+                    </div>
+                </td>
+                <td class="text-center text-primary fs-5">
+                    <i class="bi bi-arrow-right-circle-fill"></i>
+                </td>
+                <td>
+                    <div class="fw-semibold">
+                        <span class="text-muted">#${link.successor_id}</span>
+                        <span class="badge bg-light text-dark border">${escapeHtml(link.successor_project_code)}</span>
+                        ${escapeHtml(link.successor_title)}
+                    </div>
+                    <div class="text-muted" style="font-size: 0.75rem;">
+                        ${escapeHtml(link.successor_assignee)} · Старт: ${escapeHtml(link.successor_start_date)}
+                        <span class="badge bg-${escapeHtml(link.successor_status_badge)} ms-1">${escapeHtml(link.successor_status_label)}</span>
+                    </div>
+                </td>
+                <td>
+                    <div class="d-flex flex-wrap gap-1">
+                        ${crossBadge}
+                        ${stateBadge}
+                    </div>
+                </td>
+                <td class="text-end">
+                    <button type="button" class="btn btn-sm btn-outline-danger js-delete-dep-btn" data-dep-id="${link.id}" title="Разорвать связь">
+                        <i class="bi bi-scissors"></i> Разорвать
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+document.addEventListener("click", (e) => {
+    const delBtn = e.target.closest(".js-delete-dep-btn");
+    if (delBtn) {
+        const depId = delBtn.getAttribute("data-dep-id");
+        if (depId) {
+            deleteDependencyAjax(depId);
+        }
+    }
+});
+
+// ==================== ВЫТЯГИВАНИЕ СВЯЗИ ЗА КРУЖОЧЕК ====================
+
+function startDraggingConnection(svgEl, sourceWrapper, portGroup, sourceTaskId, startX, startY, startEvent) {
+    document.querySelectorAll(".popup-wrapper").forEach(p => { p.style.opacity = "0"; });
+
+    sourceWrapper.classList.add("gantt-source-selected");
+    portGroup.classList.add("active");
+
+    const crossDropZone = document.getElementById("crossProjectDropZone");
+    if (crossDropZone) crossDropZone.classList.remove("d-none");
+
+    const dragOverlay = createSvgElement("g", {
+        id: "ganttDragOverlay",
+        style: "pointer-events: none;"
+    });
+
+    const dragPath = createSvgElement("path", {
+        d: `M ${startX} ${startY} L ${startX} ${startY}`,
+        stroke: "#2563eb",
+        "stroke-width": "2.6",
+        "stroke-dasharray": "6,4",
+        fill: "none",
+        "marker-end": "url(#ganttLiveArrowHead)"
+    });
+
+    const startAnchor = createSvgElement("circle", {
+        cx: startX,
+        cy: startY,
+        r: "5",
+        fill: "#f59e0b",
+        stroke: "#ffffff",
+        "stroke-width": "1.5"
+    });
+
+    dragOverlay.appendChild(dragPath);
+    dragOverlay.appendChild(startAnchor);
+    svgEl.appendChild(dragOverlay);
+
+    const tooltip = document.getElementById("ganttDragTooltip");
+    const srcTask = tasksById[String(sourceTaskId)];
+    tooltip.classList.remove("d-none", "valid-target", "invalid-target");
+    tooltip.innerHTML = `<i class="bi bi-diagram-3 me-1"></i> Тяните от <strong>${escapeHtml(srcTask ? srcTask.name : "#" + sourceTaskId)}</strong> к целевой задаче...`;
+    tooltip.style.left = (startEvent.clientX + 14) + "px";
+    tooltip.style.top = (startEvent.clientY + 14) + "px";
+
+    dragLinkState = {
+        svgEl,
+        sourceTaskId: String(sourceTaskId),
+        startX,
+        startY,
+        dragOverlay,
+        dragPath,
+        hoveredTargetId: null,
+        overCrossDropZone: false
+    };
+}
+
+document.addEventListener("mousemove", (e) => {
+    if (!dragLinkState) return;
+
+    const { svgEl, sourceTaskId, startX, startY, dragPath } = dragLinkState;
+    const tooltip = document.getElementById("ganttDragTooltip");
+    const crossDropZone = document.getElementById("crossProjectDropZone");
+
+    tooltip.style.left = Math.min(window.innerWidth - 375, e.clientX + 14) + "px";
+    tooltip.style.top = Math.min(window.innerHeight - 60, e.clientY + 14) + "px";
+
+    const ganttContainer = document.getElementById("ganttContainer");
+    if (ganttContainer) {
+        const rect = ganttContainer.getBoundingClientRect();
+        if (e.clientX > rect.right - 35) ganttContainer.scrollLeft += 14;
+        else if (e.clientX < rect.left + 35) ganttContainer.scrollLeft -= 14;
+    }
+
+    document.querySelectorAll(".gantt-drop-target").forEach(el => el.classList.remove("gantt-drop-target"));
+    if (crossDropZone) crossDropZone.classList.remove("hover-active");
+    dragLinkState.hoveredTargetId = null;
+    dragLinkState.overCrossDropZone = false;
+
+    const elUnderCursor = document.elementFromPoint(e.clientX, e.clientY);
+    const targetWrapper = elUnderCursor ? elUnderCursor.closest(".bar-wrapper") : null;
+    const hitCrossZone = elUnderCursor ? elUnderCursor.closest("#crossProjectDropZone") : null;
+
+    let endPoint = clientToSvgPoint(svgEl, e.clientX, e.clientY);
+    let isValid = false;
+
+    if (hitCrossZone) {
+        dragLinkState.overCrossDropZone = true;
+        crossDropZone.classList.add("hover-active");
+        tooltip.classList.remove("invalid-target");
+        tooltip.classList.add("valid-target");
+        tooltip.innerHTML = `<i class="bi bi-folder-symlink me-1"></i> Отпустите, чтобы выбрать задачу из другого проекта в списке`;
+    } else if (targetWrapper) {
+        const targetId = targetWrapper.getAttribute("data-id");
+        const srcTask = tasksById[sourceTaskId];
+        const tgtTask = tasksById[String(targetId)];
+
+        if (targetId && String(targetId) !== sourceTaskId && tgtTask) {
+            isValid = true;
+            dragLinkState.hoveredTargetId = String(targetId);
+            targetWrapper.classList.add("gantt-drop-target");
+
+            const tgtBar = targetWrapper.querySelector(".bar");
+            if (tgtBar) {
+                const tx = parseFloat(tgtBar.getAttribute("x") || "0");
+                const ty = parseFloat(tgtBar.getAttribute("y") || "0");
+                const th = parseFloat(tgtBar.getAttribute("height") || "20");
+                endPoint = { x: tx - 3, y: ty + th / 2 };
+            }
+
+            const isCrossProject = srcTask && tgtTask && srcTask.project_id !== tgtTask.project_id;
+            const crossBadge = isCrossProject
+                ? `<span class="badge bg-info text-dark ms-1">Межпроектная связь</span>`
+                : "";
+
+            tooltip.classList.remove("invalid-target");
+            tooltip.classList.add("valid-target");
+            tooltip.innerHTML = `
+                <div><i class="bi bi-check-circle-fill me-1"></i> Отпустите, чтобы связать: ${crossBadge}</div>
+                <div class="mt-1"><strong>${escapeHtml(srcTask ? srcTask.name : "#" + sourceTaskId)}</strong> → <strong>${escapeHtml(tgtTask.name)}</strong></div>
+            `;
+        } else if (String(targetId) === sourceTaskId) {
+            tooltip.classList.remove("valid-target");
+            tooltip.classList.add("invalid-target");
+            tooltip.innerHTML = `<i class="bi bi-exclamation-circle me-1"></i> Нельзя связать задачу саму с собой`;
+        }
+    } else {
+        const srcTask = tasksById[sourceTaskId];
+        tooltip.classList.remove("valid-target", "invalid-target");
+        tooltip.innerHTML = `<i class="bi bi-diagram-3 me-1"></i> Тяните от <strong>${escapeHtml(srcTask ? srcTask.name : "#" + sourceTaskId)}</strong> к целевой задаче...`;
+    }
+
+    const dx = Math.max(45, Math.abs(endPoint.x - startX) * 0.45);
+    const pathD = `M ${startX} ${startY} C ${startX + dx} ${startY}, ${endPoint.x - dx} ${endPoint.y}, ${endPoint.x} ${endPoint.y}`;
+    dragPath.setAttribute("d", pathD);
+
+    if (isValid) {
+        dragPath.setAttribute("stroke", "#10b981");
+        dragPath.removeAttribute("stroke-dasharray");
+        dragPath.setAttribute("marker-end", "url(#ganttValidArrowHead)");
+    } else {
+        dragPath.setAttribute("stroke", "#2563eb");
+        dragPath.setAttribute("stroke-dasharray", "6,4");
+        dragPath.setAttribute("marker-end", "url(#ganttLiveArrowHead)");
+    }
+});
+
+document.addEventListener("mouseup", () => {
+    if (!dragLinkState) return;
+
+    const { sourceTaskId, hoveredTargetId, overCrossDropZone, dragOverlay } = dragLinkState;
+    dragLinkState = null;
+
+    if (dragOverlay) dragOverlay.remove();
+    document.getElementById("ganttDragTooltip").classList.add("d-none");
+    const crossDropZone = document.getElementById("crossProjectDropZone");
+    if (crossDropZone) {
+        crossDropZone.classList.add("d-none");
+        crossDropZone.classList.remove("hover-active");
+    }
+    document.querySelectorAll(".gantt-source-selected, .gantt-drop-target").forEach(el => {
+        el.classList.remove("gantt-source-selected", "gantt-drop-target");
+    });
+    document.querySelectorAll(".gantt-connector-port.active").forEach(el => el.classList.remove("active"));
+
+    if (hoveredTargetId && hoveredTargetId !== sourceTaskId) {
+        createDependencyAjax(sourceTaskId, hoveredTargetId);
+    } else if (overCrossDropZone) {
+        const srcTask = tasksById[sourceTaskId];
+        document.getElementById("modalPredId").value = sourceTaskId;
+        document.getElementById("modalPredLabel").textContent = srcTask ? srcTask.name : `Задача #${sourceTaskId}`;
+        const succSel = document.getElementById("modalSuccSelect");
+        Array.from(succSel.options).forEach(opt => {
+            opt.disabled = (opt.value === String(sourceTaskId));
+        });
+        succSel.value = "";
+        new bootstrap.Modal(document.getElementById("crossProjectLinkModal")).show();
+    }
+});
+
+// ==================== ИНИЦИАЛИЗАЦИЯ ДИАГРАММЫ ГАНТА ====================
+
+if (tasksData.length > 0) {
+    const svgEl = document.getElementById("ganttChart");
+    ganttInstance = new Gantt("#ganttChart", tasksData, {
+        view_mode: currentViewMode,
+        date_format: "YYYY-MM-DD",
+        language: "ru",
+        custom_popup_html: function(task) {
+            const predsHtml = (task.predecessors && task.predecessors.length)
+                ? `<div class="mt-1 pt-1 border-top"><span class="text-muted">Вытекает из:</span><br><strong class="text-primary">${task.predecessors.map(escapeHtml).join("<br>")}</strong></div>`
+                : "";
+            const succsHtml = (task.successors && task.successors.length)
+                ? `<div class="mt-1"><span class="text-muted">Открывает задачи:</span><br><strong class="text-success">${task.successors.map(escapeHtml).join("<br>")}</strong></div>`
+                : "";
+            return `
+                <div class="p-2 bg-white border rounded shadow-sm small" style="min-width: 265px;">
+                    <div class="fw-bold mb-1">${escapeHtml(task.name)}</div>
+                    <div class="text-muted">Проект: ${escapeHtml(task.project_title)}</div>
+                    <div class="text-muted">Исполнитель: ${escapeHtml(task.assignee_name)}</div>
+                    <div class="text-muted">Статус: <strong>${escapeHtml(task.status_label)} (${task.progress}%)</strong></div>
+                    <div class="text-primary mt-1">${escapeHtml(task.start)} → ${escapeHtml(task.end)}</div>
+                    ${predsHtml}
+                    ${succsHtml}
+                    <div class="mt-2 pt-2 border-top">
+                        <button type="button" class="btn btn-primary btn-sm w-100 py-1" onclick="window.openTaskModal('${escapeHtml(task.id)}')">
+                            <i class="bi bi-pencil-square me-1"></i> Открыть задачу (параметры, чек-лист, чат)
+                        </button>
+                    </div>
+                </div>
+            `;
+        },
+        on_date_change: function(task, start, end) {
+            const fmt = (d) => d.toISOString().slice(0, 10);
+            const autoCascade = document.getElementById("autoCascadeCheck")?.checked ?? true;
+            fetch(`/api/tasks/${task.id}/dates`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    start_date: fmt(start),
+                    due_date: fmt(end),
+                    auto_cascade: autoCascade
+                })
+            })
+            .then(r => r.json())
+            .then(res => {
+                if (res.ok) {
+                    applySmoothGanttUpdate(res.updated_tasks, res.dependency_links);
+                }
+            });
+        },
+        on_progress_change: function(task, progress) {
+            fetch(`/api/tasks/${task.id}/dates`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ progress: progress })
+            })
+            .then(r => r.json())
+            .then(res => {
+                if (res.ok) {
+                    applySmoothGanttUpdate(res.updated_tasks, res.dependency_links);
+                    const updated = (res.updated_tasks || []).find(u => String(u.id) === String(task.id));
+                    if (updated && window.showCrmToast) {
+                        window.showCrmToast(`Задача #${task.id}: ${updated.status_label} (${updated.progress}%)`, "success");
+                    }
+                }
+            });
+        }
+    });
+
+    attachGanttInteractions(svgEl);
+
+    document.querySelectorAll("#ganttScaleGroup button").forEach(btn => {
+        btn.addEventListener("click", () => {
+            document.querySelectorAll("#ganttScaleGroup button").forEach(b => {
+                b.classList.remove("btn-primary");
+                b.classList.add("btn-outline-primary");
+            });
+            btn.classList.remove("btn-outline-primary");
+            btn.classList.add("btn-primary");
+            currentViewMode = btn.dataset.mode;
+            ganttInstance.change_view_mode(currentViewMode);
+            setTimeout(() => attachGanttInteractions(svgEl), 30);
+        });
+    });
+}
+
+// ==================== AJAX СОЗДАНИЕ И УДАЛЕНИЕ СВЯЗЕЙ ====================
+
+async function createDependencyAjax(predId, succId) {
+    try {
+        const autoCascade = document.getElementById("autoCascadeCheck")?.checked ?? true;
+        const resp = await fetch("/api/tasks/dependencies", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                predecessor_id: predId,
+                successor_id: succId,
+                auto_align: autoCascade
+            })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+            alert(data.error || "Не удалось создать связь между задачами.");
+            return;
+        }
+        applySmoothGanttUpdate(data.updated_tasks, data.dependency_links, succId);
+    } catch (err) {
+        console.error(err);
+        alert("Ошибка сети при создании связи.");
+    }
+}
+
+async function deleteDependencyAjax(depId) {
+    try {
+        const resp = await fetch(`/api/tasks/dependencies/${depId}`, {
+            method: "DELETE"
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+            alert(data.error || "Не удалось удалить связь.");
+            return;
+        }
+        applySmoothGanttUpdate(data.updated_tasks, data.dependency_links);
+    } catch (err) {
+        console.error(err);
+        alert("Ошибка сети при удалении связи.");
+    }
+}
+
+const createDepForm = document.getElementById("createDepForm");
+if (createDepForm) {
+    createDepForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const predId = document.getElementById("predSelect").value;
+        const succId = document.getElementById("succSelect").value;
+        if (predId && succId) {
+            createDependencyAjax(predId, succId);
+        }
+    });
+}
+
+const crossProjectModalForm = document.getElementById("crossProjectModalForm");
+if (crossProjectModalForm) {
+    crossProjectModalForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const predId = document.getElementById("modalPredId").value;
+        const succId = document.getElementById("modalSuccSelect").value;
+        const modalEl = document.getElementById("crossProjectLinkModal");
+        const modalInst = bootstrap.Modal.getInstance(modalEl);
+        if (modalInst) modalInst.hide();
+        if (predId && succId) {
+            createDependencyAjax(predId, succId);
+        }
+    });
+}
+
+// ==================== LIVE-СИНХРОНИЗАЦИЯ ДИАГРАММЫ ГАНТА ====================
+window.onLiveGanttEvent = function(eventType, payload, entityId) {
+    const svgEl = document.getElementById("ganttChart");
+    if (!svgEl || !ganttInstance) return;
+
+    if (eventType === "task_deleted") {
+        const delId = String(payload.deleted_id || entityId || "");
+        if (!delId) return;
+        tasksData = tasksData.filter(t => String(t.id) !== delId);
+        rebuildTasksIndex();
+        if (Array.isArray(payload.dependency_links)) {
+            dependencyLinksData = payload.dependency_links;
+        } else {
+            dependencyLinksData = dependencyLinksData.filter(
+                l => String(l.predecessor_id) !== delId && String(l.successor_id) !== delId
+            );
+        }
+        renderDependencyTable(dependencyLinksData);
+        if (tasksData.length > 0) {
+            ganttInstance.refresh(tasksData);
+            attachGanttInteractions(svgEl);
+        } else {
+            window.location.reload();
+        }
+        return;
+    }
+
+    if (eventType === "task_created" && payload.task_gantt) {
+        const created = payload.task_gantt;
+        if (!tasksById[String(created.id)]) {
+            tasksData.push(created);
+            rebuildTasksIndex();
+        }
+        if (Array.isArray(payload.dependency_links)) {
+            dependencyLinksData = payload.dependency_links;
+            renderDependencyTable(dependencyLinksData);
+        }
+        ganttInstance.refresh(tasksData);
+        attachGanttInteractions(svgEl);
+        return;
+    }
+
+    const mergedUpdates = [];
+    const seenIds = new Set();
+    const pushUnique = (item) => {
+        if (!item || !item.id) return;
+        const key = String(item.id);
+        if (!seenIds.has(key)) {
+            seenIds.add(key);
+            mergedUpdates.push(item);
+        }
+    };
+
+    if (Array.isArray(payload.updated_tasks)) {
+        payload.updated_tasks.forEach(pushUnique);
+    }
+    if (payload.task_gantt) {
+        pushUnique(payload.task_gantt);
+    }
+    if (Array.isArray(payload.related_gantt)) {
+        payload.related_gantt.forEach(pushUnique);
+    }
+
+    if (mergedUpdates.length > 0 || Array.isArray(payload.dependency_links)) {
+        applySmoothGanttUpdate(mergedUpdates, payload.dependency_links || null, entityId);
+    }
+};
+</script>
+
+{% elif view_mode == 'calendar' %}
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+    const calendarEl = document.getElementById("crmCalendar");
+    const onlyMyCheck = document.getElementById("calOnlyMy");
+
+    const activeProjectId = {{ (selected_project or '') | tojson }};
+    const activeAssigneeId = {{ (selected_assignee or '') | tojson }};
+    const activeStatus = {{ selected_status | tojson }};
+    const activePriority = {{ selected_priority | tojson }};
+    const activeSearchQ = {{ search_q | tojson }};
+
+    function esc(str) {
+        const div = document.createElement("div");
+        div.textContent = str ?? "";
+        return div.innerHTML;
+    }
+
+    const calendar = new FullCalendar.Calendar(calendarEl, {
+        initialView: "dayGridMonth",
+        locale: "ru",
+        firstDay: 1,
+        height: "auto",
+        headerToolbar: {
+            left: "prev,next today",
+            center: "title",
+            right: "dayGridMonth,timeGridWeek,listWeek"
+        },
+        buttonText: {
+            today: "Сегодня",
+            month: "Месяц",
+            week: "Неделя",
+            list: "Список"
+        },
+        events: function(info, successCallback, failureCallback) {
+            const params = new URLSearchParams();
+            if (activeProjectId) params.append("project_id", activeProjectId);
+            if (activeAssigneeId) params.append("assignee_id", activeAssigneeId);
+            if (activeStatus) params.append("status", activeStatus);
+            if (activePriority) params.append("priority", activePriority);
+            if (activeSearchQ) params.append("q", activeSearchQ);
+            if (onlyMyCheck && onlyMyCheck.checked) params.append("only_my", "1");
+
+            fetch("/api/calendar/events?" + params.toString())
+                .then(r => r.json())
+                .then(data => successCallback(data))
+                .catch(err => failureCallback(err));
+        },
+        dateClick: function(info) {
+            document.getElementById("evStartInput").value = info.dateStr + "T10:00";
+            document.getElementById("evEndInput").value = info.dateStr + "T11:00";
+            new bootstrap.Modal(document.getElementById("createEventModal")).show();
+        },
+        eventClick: function(info) {
+            const props = info.event.extendedProps;
+            const inspectModalEl = document.getElementById("inspectCalModal");
+            const inspectModal = bootstrap.Modal.getOrCreateInstance(inspectModalEl);
+
+            document.getElementById("inspectTitle").textContent = info.event.title;
+            const body = document.getElementById("inspectBody");
+            const footer = document.getElementById("inspectFooter");
+
+            if (props.kind === "task") {
+                if (typeof window.openTaskModal === "function") {
+                    window.openTaskModal(props.db_id);
+                }
+            } else {
+                body.innerHTML = `
+                    <p class="mb-1"><strong>Проект:</strong> ${esc(props.project)}</p>
+                    <p class="mb-1"><strong>Организатор:</strong> ${esc(props.creator)}</p>
+                    <p class="text-muted mt-2 mb-0">${esc(props.description || "Без описания")}</p>
+                `;
+                footer.innerHTML = `
+                    <form method="POST" action="/calendar/events/${encodeURIComponent(props.db_id)}/delete" onsubmit="return confirm('Удалить событие?');">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">Удалить</button>
+                    </form>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Закрыть</button>
+                `;
+                inspectModal.show();
+            }
+        }
+    });
+
+    window.crmCalendarInstance = calendar;
+    calendar.render();
+    if (onlyMyCheck) {
+        onlyMyCheck.addEventListener("change", () => calendar.refetchEvents());
+    }
+});
+</script>
+{% endif %}
+{% endblock %}

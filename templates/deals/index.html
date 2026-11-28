@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% block title %}Сделки — ARCH_CRM{% endblock %}
+{% block page_title %}Воронка сделок и договоров{% endblock %}
+{% block live_page_label %}Сделки{% endblock %}
+
+{% block topbar_actions %}
+<div class="d-flex align-items-center gap-2">
+    <div class="btn-group btn-group-sm">
+        <a href="{{ url_for('deals_list', view='kanban', q=q, client_id=client_filter or '', responsible_id=responsible_filter or '') }}"
+           class="btn {% if view_mode != 'list' %}btn-primary{% else %}btn-outline-primary{% endif %}">
+            <i class="bi bi-kanban"></i> Канбан
+        </a>
+        <a href="{{ url_for('deals_list', view='list', q=q, client_id=client_filter or '', responsible_id=responsible_filter or '') }}"
+           class="btn {% if view_mode == 'list' %}btn-primary{% else %}btn-outline-primary{% endif %}">
+            <i class="bi bi-list-ul"></i> Список
+        </a>
+    </div>
+    <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createDealModal">
+        <i class="bi bi-plus-lg"></i> Новая сделка
+    </button>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="row g-2 mb-2">
+    <div class="col-md-4">
+        <div class="kpi-card py-2 px-3">
+            <div>
+                <div class="text-muted small fw-semibold">Активная воронка</div>
+                <div class="fs-5 fw-bold text-primary">{{ "{:,.0f}".format(total_pipeline).replace(",", " ") }} ₽</div>
+            </div>
+            <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-funnel"></i></div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="kpi-card py-2 px-3">
+            <div>
+                <div class="text-muted small fw-semibold">Взвешенный прогноз</div>
+                <div class="fs-5 fw-bold text-info">{{ "{:,.0f}".format(weighted_pipeline).replace(",", " ") }} ₽</div>
+            </div>
+            <div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-graph-up-arrow"></i></div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="kpi-card py-2 px-3">
+            <div>
+                <div class="text-muted small fw-semibold">Подписано договоров</div>
+                <div class="fs-5 fw-bold text-success">{{ "{:,.0f}".format(total_won).replace(",", " ") }} ₽</div>
+            </div>
+            <div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="bi bi-trophy"></i></div>
+        </div>
+    </div>
+</div>
+
+<div class="crm-card p-2 px-3 mb-2">
+    <form method="GET" class="row g-2 align-items-center">
+        <input type="hidden" name="view" value="{{ view_mode }}">
+        <div class="col-md-4">
+            <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Поиск по коду, объекту или типу...">
+        </div>
+        <div class="col-md-3">
+            <select name="client_id" class="form-select form-select-sm">
+                <option value="">Все заказчики</option>
+                {% for c in clients %}
+                <option value="{{ c.id }}" {% if client_filter == c.id %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select name="responsible_id" class="form-select form-select-sm">
+                <option value="">Все ответственные</option>
+                {% for u in users %}
+                <option value="{{ u.id }}" {% if responsible_filter == u.id %}selected{% endif %}>{{ u.full_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Фильтр</button>
+            {% if q or client_filter or responsible_filter %}
+            <a href="{{ url_for('deals_list', view=view_mode) }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-x-lg"></i></a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+
+{% if view_mode == 'list' %}
+<div class="crm-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Код</th>
+                    <th>Сделка / Объект</th>
+                    <th>Заказчик</th>
+                    <th>Параметры</th>
+                    <th>Этап</th>
+                    <th>Бюджет</th>
+                    <th>Проект</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for d in deals %}
+                <tr>
+                    <td><span class="badge bg-light text-dark border">{{ d.code }}</span></td>
+                    <td><a href="{{ url_for('deal_detail', deal_id=d.id) }}" class="fw-bold text-dark text-decoration-none">{{ d.title }}</a></td>
+                    <td><a href="{{ url_for('client_detail', client_id=d.client.id) }}" class="text-decoration-none">{{ d.client.name }}</a></td>
+                    <td class="text-muted">{{ d.object_type }} · {{ d.design_stage }}</td>
+                    <td><span class="badge bg-{{ d.stage_badge }}">{{ d.stage_label }}</span></td>
+                    <td class="fw-semibold">{{ "{:,.0f}".format(d.amount or 0).replace(",", " ") }} ₽</td>
+                    <td>
+                        {% if d.project %}
+                        <a href="{{ url_for('project_detail', project_id=d.project.id) }}" class="badge bg-primary-subtle text-primary text-decoration-none">{{ d.project.code }}</a>
+                        {% else %}—{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% else %}
+<!-- Компактная резиновая сетка на 100% ширины без горизонтального скролла -->
+<div class="d-flex gap-2 align-items-stretch w-100">
+    {% for st_key, st_label, st_color, st_prob in deal_stages %}
+    <div style="flex: 1 1 0; min-width: 0;">
+        <div class="kanban-column h-100 p-2" data-deal-stage="{{ st_key }}">
+            <div class="mb-2 pb-1 border-bottom">
+                <div class="d-flex align-items-center justify-content-between gap-1">
+                    <span class="fw-bold text-truncate" style="font-size: 0.78rem;" title="{{ st_label }}">
+                        <span class="badge bg-{{ st_color }} me-1">{{ deals_by_stage[st_key]|length }}</span>{{ st_label }}
+                    </span>
+                </div>
+                <div class="fw-semibold text-muted mt-1" style="font-size: 0.72rem;">
+                    {{ "{:,.0f}".format(stage_totals[st_key]).replace(",", " ") }} ₽
+                </div>
+            </div>
+
+            <div class="d-flex flex-column gap-2 js-deal-stage-list" data-stage="{{ st_key }}" style="min-height: 120px;">
+                {% for d in deals_by_stage[st_key] %}
+                <div class="kanban-card p-2" draggable="true" data-deal-id="{{ d.id }}">
+                    <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
+                        <span class="badge bg-light text-dark border px-1" style="font-size: 0.65rem;">{{ d.code }}</span>
+                        <span class="fw-bold text-primary text-truncate" style="font-size: 0.72rem;">
+                            {{ "{:,.0f}".format(d.amount or 0).replace(",", " ") }} ₽
+                        </span>
+                    </div>
+
+                    <a href="{{ url_for('deal_detail', deal_id=d.id) }}"
+                       class="fw-bold text-dark text-decoration-none d-block mb-1 lh-sm"
+                       style="font-size: 0.78rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"
+                       title="{{ d.title }}">
+                        {{ d.title }}
+                    </a>
+
+                    <div class="text-muted text-truncate mb-1" style="font-size: 0.7rem;" title="{{ d.client.name }}">
+                        <i class="bi bi-building"></i> {{ d.client.name }}
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center pt-1 border-top gap-1" style="font-size: 0.68rem;">
+                        <span class="text-muted text-truncate">{{ d.design_stage }}</span>
+                        {% if d.project %}
+                        <a href="{{ url_for('project_detail', project_id=d.project.id) }}" class="badge bg-success-subtle text-success text-decoration-none px-1">{{ d.project.code }}</a>
+                        {% else %}
+                        <span class="text-muted flex-shrink-0">до {{ d.expected_close_date.strftime('%d.%m') }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="modal fade" id="createDealModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('deal_create') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Новая сделка архитектурного бюро</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Название сделки / объекта проектирования *</label>
+                    <input type="text" name="title" class="form-control" placeholder="Например: Архитектурная концепция ЖК «Рассвет»" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Заказчик из базы</label>
+                        <select name="client_id" class="form-select">
+                            <option value="">— Или введите нового клиента справа —</option>
+                            {% for c in clients %}
+                            <option value="{{ c.id }}">{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Или быстрое создание нового заказчика</label>
+                        <input type="text" name="new_client_name" class="form-control" placeholder="Наименование нового клиента">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Этап воронки</label>
+                        <select name="stage" class="form-select">
+                            {% for st_key, st_label, _, _ in deal_stages %}
+                            <option value="{{ st_key }}">{{ st_label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Бюджет договора (₽)</label>
+                        <input type="number" name="amount" class="form-control" value="1500000" step="50000">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Ответственный (ГИП / менеджер)</label>
+                        <select name="responsible_id" class="form-select">
+                            {% for u in users %}
+                            <option value="{{ u.id }}" {% if u.id == current_user.id %}selected{% endif %}>{{ u.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Тип объекта</label>
+                        <input type="text" name="object_type" class="form-control" value="Жилой объект">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Площадь (м²)</label>
+                        <input type="number" name="area_sqm" class="form-control" value="1000" step="10">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Стадии (ЭП / П / РД)</label>
+                        <input type="text" name="design_stage" class="form-control" value="ЭП + П + РД">
+                    </div>
+                </div>
+                <div>
+                    <label class="form-label small fw-semibold">Исходные данные и заметки</label>
+                    <textarea name="description" class="form-control" rows="2"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Создать сделку</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    let draggedDealId = null;
+    document.querySelectorAll("[data-deal-id]").forEach(card => {
+        card.addEventListener("dragstart", () => { draggedDealId = card.dataset.dealId; });
+    });
+    document.querySelectorAll(".js-deal-stage-list").forEach(col => {
+        col.addEventListener("dragover", e => e.preventDefault());
+        col.addEventListener("drop", async e => {
+            e.preventDefault();
+            if (!draggedDealId) return;
+            const stage = col.dataset.stage;
+            const resp = await fetch(`/api/deals/${draggedDealId}/stage`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ stage })
+            });
+            if (resp.ok) window.location.reload();
+        });
+    });
+});
+</script>
+{% endblock %}

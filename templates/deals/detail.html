@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}{{ deal.code }} · {{ deal.title }} — ARCH_CRM{% endblock %}
+{% block page_title %}{{ deal.code }} · {{ deal.title }}{% endblock %}
+{% block live_page_label %}Сделка {{ deal.code }}{% endblock %}
+
+{% block topbar_actions %}
+<div class="d-flex gap-2">
+    {% if deal.project %}
+    <a href="{{ url_for('project_detail', project_id=deal.project.id) }}" class="btn btn-success btn-sm">
+        <i class="bi bi-folder2-open"></i> Перейти в проект {{ deal.project.code }}
+    </a>
+    {% else %}
+    <form method="POST" action="{{ url_for('deal_convert_to_project', deal_id=deal.id) }}">
+        <button type="submit" class="btn btn-success btn-sm">
+            <i class="bi bi-rocket-takeoff"></i> Создать проект из сделки
+        </button>
+    </form>
+    {% endif %}
+    <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#editDealModal">
+        <i class="bi bi-pencil"></i> Изменить
+    </button>
+    {% if current_user.can_manage_projects %}
+    <form method="POST" action="{{ url_for('deal_delete', deal_id=deal.id) }}" onsubmit="return confirm('Удалить сделку?');">
+        <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash3"></i></button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="crm-card p-3 mb-4">
+    <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        {% for st_key, st_label, st_color, _ in deal_stages %}
+        <button type="button"
+                class="btn btn-sm {% if deal.stage == st_key %}btn-{{ st_color }} fw-bold{% else %}btn-outline-secondary{% endif %} flex-grow-1 js-set-deal-stage"
+                data-stage="{{ st_key }}">
+            {{ st_label }}
+        </button>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-8">
+        <div class="crm-card p-3 h-100">
+            <h6 class="fw-bold mb-3">Архитектурно-коммерческие параметры сделки</h6>
+            <div class="row g-2 text-center bg-light rounded p-3 mb-3 small">
+                <div class="col-3 border-end">
+                    <div class="text-muted">Бюджет договора</div>
+                    <div class="fs-6 fw-bold text-primary">{{ "{:,.0f}".format(deal.amount or 0).replace(",", " ") }} ₽</div>
+                </div>
+                <div class="col-3 border-end">
+                    <div class="text-muted">Вероятность</div>
+                    <div class="fs-6 fw-bold">{{ deal.probability }}%</div>
+                </div>
+                <div class="col-3 border-end">
+                    <div class="text-muted">Площадь объекта</div>
+                    <div class="fs-6 fw-bold">{{ "{:,.0f}".format(deal.area_sqm or 0).replace(",", " ") }} м²</div>
+                </div>
+                <div class="col-3">
+                    <div class="text-muted">Стадии</div>
+                    <div class="fs-6 fw-bold">{{ deal.design_stage }}</div>
+                </div>
+            </div>
+            <dl class="row small mb-0">
+                <dt class="col-sm-4 text-muted">Тип объекта</dt>
+                <dd class="col-sm-8 fw-semibold">{{ deal.object_type }}</dd>
+                <dt class="col-sm-4 text-muted">Ответственный</dt>
+                <dd class="col-sm-8 fw-semibold">{{ deal.responsible.full_name }}</dd>
+                <dt class="col-sm-4 text-muted">Плановая дата закрытия</dt>
+                <dd class="col-sm-8">{{ deal.expected_close_date.strftime('%d.%m.%Y') }}</dd>
+                <dt class="col-sm-4 text-muted">Исходные данные / ТЗ</dt>
+                <dd class="col-sm-8">{{ deal.description or 'Не указаны' }}</dd>
+            </dl>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="crm-card p-3 h-100">
+            <h6 class="fw-bold mb-2">Заказчик</h6>
+            <a href="{{ url_for('client_detail', client_id=deal.client.id) }}" class="fw-bold text-decoration-none d-block mb-1">{{ deal.client.name }}</a>
+            <div class="small text-muted mb-2">{{ deal.client.type_label }}</div>
+            <div class="small">Контакт: <strong>{{ deal.client.contact_person or '—' }}</strong></div>
+            <div class="small">Телефон: {{ deal.client.phone or '—' }}</div>
+            <div class="small">Email: {{ deal.client.email or '—' }}</div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="editDealModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('deal_edit', deal_id=deal.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Редактирование сделки {{ deal.code }}</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Название сделки *</label>
+                    <input type="text" name="title" class="form-control" value="{{ deal.title }}" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Заказчик</label>
+                        <select name="client_id" class="form-select">
+                            {% for c in clients %}
+                            <option value="{{ c.id }}" {% if deal.client_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Ответственный</label>
+                        <select name="responsible_id" class="form-select">
+                            {% for u in users %}
+                            <option value="{{ u.id }}" {% if deal.responsible_id == u.id %}selected{% endif %}>{{ u.full_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Этап</label>
+                        <select name="stage" class="form-select">
+                            {% for st_key, st_label, _, _ in deal_stages %}
+                            <option value="{{ st_key }}" {% if deal.stage == st_key %}selected{% endif %}>{{ st_label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Бюджет (₽)</label>
+                        <input type="number" name="amount" class="form-control" value="{{ deal.amount }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Вероятность (%)</label>
+                        <input type="number" name="probability" class="form-control" min="0" max="100" value="{{ deal.probability }}">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Тип объекта</label>
+                        <input type="text" name="object_type" class="form-control" value="{{ deal.object_type }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Площадь (м²)</label>
+                        <input type="number" name="area_sqm" class="form-control" value="{{ deal.area_sqm }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Стадии</label>
+                        <input type="text" name="design_stage" class="form-control" value="{{ deal.design_stage }}">
+                    </div>
+                </div>
+                <div>
+                    <label class="form-label small fw-semibold">Описание</label>
+                    <textarea name="description" class="form-control" rows="2">{{ deal.description }}</textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll(".js-set-deal-stage").forEach(btn => {
+    btn.addEventListener("click", async () => {
+        const resp = await fetch("/api/deals/{{ deal.id }}/stage", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ stage: btn.dataset.stage })
+        });
+        if (resp.ok) window.location.reload();
+    });
+});
+</script>
+{% endblock %}
