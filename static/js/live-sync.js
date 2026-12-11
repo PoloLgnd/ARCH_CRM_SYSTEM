@@ -125,6 +125,13 @@
             deal_stage_changed: '<i class="bi bi-arrow-left-right text-warning"></i>',
             deal_converted: '<i class="bi bi-rocket-takeoff-fill text-success"></i>',
             deal_deleted: '<i class="bi bi-trash3 text-danger"></i>',
+            contract_created: '<i class="bi bi-file-earmark-text-fill text-primary"></i>',
+            invoice_created: '<i class="bi bi-receipt text-primary"></i>',
+            invoice_paid: '<i class="bi bi-cash-coin text-success"></i>',
+            payment_received: '<i class="bi bi-arrow-down-left-circle-fill text-success"></i>',
+            expense_created: '<i class="bi bi-arrow-up-right-circle-fill text-danger"></i>',
+            act_created: '<i class="bi bi-file-earmark-check-fill text-info"></i>',
+            onec_sync_completed: '<i class="bi bi-arrow-repeat text-primary"></i>',
         };
         return map[eventType] || '<i class="bi bi-lightning-charge-fill text-primary"></i>';
     }
@@ -1351,6 +1358,9 @@
         }
         if (typeof window.onLiveDashboardEvent === "function") {
             window.onLiveDashboardEvent(ev.event_type, payload);
+        }
+        if (typeof window.onLiveFinanceEvent === "function") {
+            window.onLiveFinanceEvent(ev.event_type, payload, ev.entity_id);
         }
     }
 

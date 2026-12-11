@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+{% block title %}Синхронизация с 1С — ARCH_CRM{% endblock %}
+{% block page_title %}Центр двусторонней синхронизации с 1С:Бухгалтерия{% endblock %}
+{% block live_page_label %}Синхронизация 1С{% endblock %}
+
+{% block content %}
+{% include "finance/_nav.html" %}
+
+<!-- Статус подключения и быстрый запуск обмена -->
+<div class="crm-card p-3 mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <span class="badge {% if cfg.last_sync_status == 'success' %}bg-success{% elif cfg.last_sync_status == 'partial' %}bg-warning text-dark{% elif cfg.last_sync_status == 'error' %}bg-danger{% else %}bg-secondary{% endif %}">
+                    {% if cfg.last_sync_status == 'success' %}Успешно{% elif cfg.last_sync_status == 'partial' %}Частично{% elif cfg.last_sync_status == 'error' %}Ошибка{% else %}Не запускалась{% endif %}
+                </span>
+                <h6 class="fw-bold mb-0">{{ cfg.name }}</h6>
+                <span class="badge bg-light text-dark border">{{ cfg.adapter_label }}</span>
+            </div>
+            <div class="small text-muted">
+                {{ cfg.last_sync_message }}
+                {% if cfg.last_sync_at %} · Последний обмен: <strong>{{ cfg.last_sync_at.strftime('%d.%m.%Y %H:%M') }} UTC</strong>{% endif %}
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <form method="POST" action="{{ url_for('sync_1c_test_connection') }}" class="d-inline">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-plug"></i> Проверить связь
+                </button>
+            </form>
+            {% if cfg.adapter_type == 'mock_1c' %}
+            <form method="POST" action="{{ url_for('sync_1c_simulate') }}" class="d-inline">
+                <button type="submit" class="btn btn-outline-info btn-sm" title="Создать оплату по открытому счёту и нового контрагента в виртуальной 1С">
+                    <i class="bi bi-magic"></i> Смоделировать события в 1С ({{ mock_count }} об.)
+                </button>
+            </form>
+            {% endif %}
+            <form method="POST" action="{{ url_for('sync_1c_run') }}" class="d-inline">
+                <input type="hidden" name="direction" value="bidirectional">
+                <button type="submit" class="btn btn-primary btn-sm">
+                    <i class="bi bi-arrow-repeat"></i> Двусторонняя синхронизация
+                </button>
+            </form>
+            <div class="btn-group btn-group-sm">
+                <form method="POST" action="{{ url_for('sync_1c_run') }}" class="d-inline">
+                    <input type="hidden" name="direction" value="crm_to_1c">
+                    <button type="submit" class="btn btn-outline-primary btn-sm" title="Выгрузить из CRM в 1С">CRM → 1С</button>
+                </form>
+                <form method="POST" action="{{ url_for('sync_1c_run') }}" class="d-inline">
+                    <input type="hidden" name="direction" value="1c_to_crm">
+                    <button type="submit" class="btn btn-outline-primary btn-sm" title="Загрузить из 1С в CRM">1С → CRM</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Счётчики сопоставления сущностей -->
+<div class="row g-2 mb-3">
+    {% set cov_cards = [
+        ("Контрагенты", sync_stats.clients_synced, sync_stats.clients_total, "bi-building"),
+        ("Договоры", sync_stats.contracts_synced, sync_stats.contracts_total, "bi-file-earmark-text"),
+        ("Счета", sync_stats.invoices_synced, sync_stats.invoices_total, "bi-receipt"),
+        ("Оплаты и расходы", sync_stats.tx_synced, sync_stats.tx_total, "bi-cash-stack"),
+        ("Акты (КС-2 / УПД)", sync_stats.acts_synced, sync_stats.acts_total, "bi-file-earmark-check")
+    ] %}
+    {% for label, synced, total, icon in cov_cards %}
+    <div class="col-6 col-md">
+        <div class="crm-card p-2 px-3 d-flex justify-content-between align-items-center">
+            <div>
+                <div class="text-muted" style="font-size: 0.72rem;">{{ label }}</div>
+                <div class="fw-bold">{{ synced }} <span class="text-muted fw-normal small">/ {{ total }}</span></div>
+            </div>
+            <i class="bi {{ icon }} text-primary fs-5"></i>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="row g-3 mb-3">
+    <!-- Левая колонка: Настройки адаптера, реквизиты и маппинг метаданных 1С -->
+    <div class="col-lg-7">
+        <div class="crm-card p-3 h-100">
+            <h6 class="fw-bold mb-3"><i class="bi bi-sliders text-primary me-1"></i> Настройки подключения и маппинга 1С</h6>
+            <form method="POST" action="{{ url_for('sync_1c_save_config') }}">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Название профиля</label>
+                        <input type="text" name="name" class="form-control form-control-sm" value="{{ cfg.name }}">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Режим адаптера 1С</label>
+                        <select name="adapter_type" id="adapterTypeSelect" class="form-select form-select-sm">
+                            <option value="mock_1c" {% if cfg.adapter_type == 'mock_1c' %}selected{% endif %}>Встроенный эмулятор 1С:Бухгалтерия 3.0 (для теста)</option>
+                            <option value="odata_buh30" {% if cfg.adapter_type == 'odata_buh30' %}selected{% endif %}>1С:Бухгалтерия 3.0 / 1С:Фреш (REST OData)</option>
+                            <option value="odata_unf" {% if cfg.adapter_type == 'odata_unf' %}selected{% endif %}>1С:Управление нашей фирмой (REST OData)</option>
+                            <option value="http_service" {% if cfg.adapter_type == 'http_service' %}selected{% endif %}>Собственный HTTP-сервис 1С</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-2">
+                    <div class="col-md-8">
+                        <label class="form-label small fw-semibold">URL публикации OData / HTTP-сервиса 1С</label>
+                        <input type="text" name="base_url" class="form-control form-control-sm" value="{{ cfg.base_url }}" placeholder="https://1c.your-company.ru/buh/odata/standard.odata">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Направление обмена</label>
+                        <select name="sync_direction" class="form-select form-select-sm">
+                            <option value="bidirectional" {% if cfg.sync_direction == 'bidirectional' %}selected{% endif %}>Двусторонний (CRM ↔ 1С)</option>
+                            <option value="crm_to_1c" {% if cfg.sync_direction == 'crm_to_1c' %}selected{% endif %}>Только CRM → 1С</option>
+                            <option value="1c_to_crm" {% if cfg.sync_direction == '1c_to_crm' %}selected{% endif %}>Только 1С → CRM</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Логин пользователя 1С</label>
+                        <input type="text" name="username" class="form-control form-control-sm" value="{{ cfg.username }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Пароль 1С (если меняете)</label>
+                        <input type="password" name="password_enc" class="form-control form-control-sm" placeholder="••••••">
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end">
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" name="is_enabled" id="isEnabledSwitch" {% if cfg.is_enabled %}checked{% endif %}>
+                            <label class="form-check-label small fw-semibold" for="isEnabledSwitch">Обмен активен</label>
+                        </div>
+                    </div>
+                </div>
+
+                <hr class="my-2">
+                <div class="small fw-bold text-dark mb-2">Реквизиты нашего бюро (для счетов и выписок 1С)</div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small text-muted mb-0">Наименование организации</label>
+                        <input type="text" name="organization_name" class="form-control form-control-sm" value="{{ cfg.organization_name }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted mb-0">ИНН</label>
+                        <input type="text" name="organization_inn" class="form-control form-control-sm" value="{{ cfg.organization_inn }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted mb-0">КПП</label>
+                        <input type="text" name="organization_kpp" class="form-control form-control-sm" value="{{ cfg.organization_kpp }}">
+                    </div>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label small text-muted mb-0">Банк</label>
+                        <input type="text" name="organization_bank" class="form-control form-control-sm" value="{{ cfg.organization_bank }}">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-muted mb-0">БИК</label>
+                        <input type="text" name="organization_bik" class="form-control form-control-sm" value="{{ cfg.organization_bik }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted mb-0">Расчётный счёт</label>
+                        <input type="text" name="organization_account" class="form-control form-control-sm" value="{{ cfg.organization_account }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted mb-0">Корр. счёт</label>
+                        <input type="text" name="organization_corr_account" class="form-control form-control-sm" value="{{ cfg.organization_corr_account }}">
+                    </div>
+                </div>
+
+                <div class="mb-2">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label small fw-semibold mb-0">Маппинг метаданных 1С (JSON)</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="applyMappingPresetBtn">
+                            Подставить шаблон для выбранного адаптера
+                        </button>
+                    </div>
+                    <textarea name="entity_mapping_json" id="entityMappingInput" class="form-control form-control-sm font-monospace" rows="6">{{ cfg.entity_mapping_json }}</textarea>
+                    <div class="text-muted" style="font-size: 0.72rem;">Когда станет известна точная конфигурация 1С заказчика, имена справочников и документов меняются здесь без правки кода.</div>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-sm">
+                    <i class="bi bi-check2-circle"></i> Сохранить настройки 1С
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Правая колонка: Webhook / Локальный агент + Файловый обмен ClientBankExchange -->
+    <div class="col-lg-5 d-flex flex-column gap-3">
+        <div class="crm-card p-3">
+            <h6 class="fw-bold mb-2"><i class="bi bi-hdd-rack text-primary me-1"></i> API сайта и локальный агент для офисной 1С</h6>
+            <p class="text-muted small mb-2">
+                Если 1С работает в закрытой сети офиса без белого IP, запустите готовый скрипт-агент рядом с 1С или настройте пуш из 1С на Webhook сайта:
+            </p>
+            <div class="bg-light rounded p-2 small mb-2 font-monospace">
+                <div><strong>Push в CRM:</strong> POST {{ crm_base_url }}/api/1c/inbound</div>
+                <div><strong>Pull из CRM:</strong> GET {{ crm_base_url }}/api/1c/export</div>
+                <div class="text-break"><strong>Bearer Token:</strong> <span id="apiTokenText">{{ cfg.api_token }}</span></div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{{ url_for('finance_download_agent') }}" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-file-earmark-code"></i> Скачать sync_1c_agent.py
+                </a>
+                <a href="{{ url_for('finance_export_1c_json') }}" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-filetype-json"></i> Экспорт JSON
+                </a>
+                <form method="POST" action="{{ url_for('sync_1c_save_config') }}" class="d-inline">
+                    <input type="hidden" name="regenerate_token" value="1">
+                    <button type="submit" class="btn btn-outline-warning btn-sm" onclick="return confirm('Перевыпустить API-токен для 1С?');">
+                        <i class="bi bi-key"></i> Новый токен
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="crm-card p-3">
+            <h6 class="fw-bold mb-2"><i class="bi bi-bank text-success me-1"></i> Обмен выписками 1CClientBankExchange (.txt)</h6>
+            <p class="text-muted small mb-2">
+                Загрузите стандартную выписку из 1С / Клиент-Банка (UTF-8 или Windows-1251) — CRM автоматически распознает поступления, контрагентов по ИНН и закроет счета по номеру в назначении платежа.
+            </p>
+            <form method="POST" action="{{ url_for('sync_1c_import_clientbank') }}" enctype="multipart/form-data" class="mb-2">
+                <div class="input-group input-group-sm">
+                    <input type="file" name="bank_file" accept=".txt" class="form-control" required>
+                    <button type="submit" class="btn btn-success">
+                        <i class="bi bi-upload"></i> Импорт выписки
+                    </button>
+                </div>
+            </form>
+            <a href="{{ url_for('finance_export_clientbank') }}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-download"></i> Выгрузить операции в формате 1CClientBankExchange
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Журнал синхронизаций -->
+<div class="crm-card overflow-hidden">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0"><i class="bi bi-journal-text text-primary me-1"></i> Журнал обменов с 1С</h6>
+        <span class="small text-muted">Последние 25 запусков</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Время</th>
+                    <th>Направление</th>
+                    <th>Адаптер</th>
+                    <th>Статус</th>
+                    <th>Инициатор</th>
+                    <th>Результат</th>
+                    <th class="text-end">+ / ~ / Ош</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for lg in logs %}
+                <tr>
+                    <td class="text-nowrap">{{ lg.created_at.strftime('%d.%m.%Y %H:%M:%S') }}</td>
+                    <td><span class="badge bg-light text-dark border">{{ lg.direction }}</span></td>
+                    <td class="text-muted">{{ lg.adapter_type }}</td>
+                    <td>
+                        <span class="badge {% if lg.status == 'success' %}bg-success{% elif lg.status == 'partial' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+                            {{ lg.status }}
+                        </span>
+                    </td>
+                    <td>{{ lg.actor.full_name if lg.actor else 'Система / Webhook' }}</td>
+                    <td>{{ lg.summary }}</td>
+                    <td class="text-end text-nowrap fw-semibold">
+                        <span class="text-success">+{{ lg.created_count }}</span> /
+                        <span class="text-primary">~{{ lg.updated_count }}</span> /
+                        <span class="{% if lg.error_count %}text-danger{% else %}text-muted{% endif %}">{{ lg.error_count }}</span>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">Обмены с 1С ещё не запускались</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const ONEC_PRESETS = {{ presets_json | safe }};
+const adapterSel = document.getElementById("adapterTypeSelect");
+const mapInput = document.getElementById("entityMappingInput");
+const applyBtn = document.getElementById("applyMappingPresetBtn");
+
+if (applyBtn && adapterSel && mapInput) {
+    applyBtn.addEventListener("click", () => {
+        const key = adapterSel.value;
+        const preset = ONEC_PRESETS[key] || ONEC_PRESETS.odata_buh30;
+        mapInput.value = JSON.stringify(preset, null, 2);
+    });
+}
+</script>
+{% endblock %}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json as _json
+import secrets as _secrets
 from typing import Dict, List, Optional, Set, Tuple
 from datetime import datetime, date, timedelta
 from collections import deque
@@ -42,6 +43,7 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     # Роли: 'admin', 'manager', 'employee'
     role = db.Column(db.String(20), nullable=False, default="employee")
+    hourly_rate = db.Column(db.Float, default=2500.0)
     is_active_user = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -175,6 +177,56 @@ class Project(db.Model):
             "completed": "success",
         }.get(self.status, "secondary")
 
+    @property
+    def finance_summary(self) -> Dict[str, float]:
+        """Агрегированные финансовые показатели по проекту (счета, оплаты, расходы, маржа)."""
+        invoices = self.invoices.all() if hasattr(self, "invoices") else []
+        txs = self.transactions.all() if hasattr(self, "transactions") else []
+        acts = self.acts.all() if hasattr(self, "acts") else []
+
+        invoiced = sum(float(inv.amount or 0.0) for inv in invoices if inv.status != "cancelled")
+        paid_income = sum(
+            float(tx.amount or 0.0)
+            for tx in txs
+            if tx.tx_type == "income" and tx.status == "confirmed"
+        )
+        # Если по счетам оплачено больше (например, без транзакции), учитываем максимум как факт
+        paid_by_invoices = sum(
+            float(inv.paid_amount or 0.0) for inv in invoices if inv.status != "cancelled"
+        )
+        paid = max(paid_income, paid_by_invoices) if paid_income == 0 else paid_income
+
+        expenses = sum(
+            float(tx.amount or 0.0)
+            for tx in txs
+            if tx.tx_type == "expense" and tx.status == "confirmed"
+        )
+        acted_amount = sum(
+            float(a.amount or 0.0) for a in acts if a.status in ("sent", "signed")
+        )
+        labor_cost = 0.0
+        for t in self.tasks.all():
+            rate = float(t.assignee.hourly_rate or 2500.0) if t.assignee else 2500.0
+            labor_cost += float(t.estimated_hours or 0.0) * rate
+
+        budget_val = float(self.budget or 0.0)
+        receivable = max(0.0, invoiced - paid)
+        net_cash_margin = paid - expenses
+        margin_pct = round((net_cash_margin / paid) * 100, 1) if paid > 0 else 0.0
+        projected_margin = budget_val - expenses - labor_cost
+        return {
+            "budget": round(budget_val, 2),
+            "invoiced": round(invoiced, 2),
+            "paid": round(paid, 2),
+            "receivable": round(receivable, 2),
+            "expenses": round(expenses, 2),
+            "acted_amount": round(acted_amount, 2),
+            "labor_cost": round(labor_cost, 2),
+            "net_margin": round(net_cash_margin, 2),
+            "margin_pct": margin_pct,
+            "projected_margin": round(projected_margin, 2),
+        }
+
 
 
 
@@ -187,6 +239,14 @@ class Client(db.Model):
     # Типы: 'company' (Юрлицо / девелопер), 'individual' (Частный заказчик), 'government' (Госзаказчик)
     client_type = db.Column(db.String(20), nullable=False, default="company")
     inn = db.Column(db.String(20), default="")
+    kpp = db.Column(db.String(20), default="")
+    ogrn = db.Column(db.String(20), default="")
+    legal_address = db.Column(db.String(250), default="")
+    bank_name = db.Column(db.String(160), default="")
+    bik = db.Column(db.String(20), default="")
+    bank_account = db.Column(db.String(30), default="")
+    corr_account = db.Column(db.String(30), default="")
+    tax_mode = db.Column(db.String(40), default="Без НДС (УСН)")
     contact_person = db.Column(db.String(120), default="")
     phone = db.Column(db.String(40), default="")
     email = db.Column(db.String(120), default="")
@@ -196,7 +256,12 @@ class Client(db.Model):
     status = db.Column(db.String(20), nullable=False, default="active")
     notes = db.Column(db.Text, default="")
     manager_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    external_1c_guid = db.Column(db.String(64), nullable=True, index=True)
+    external_1c_code = db.Column(db.String(40), default="")
+    sync_status = db.Column(db.String(20), default="local")
+    last_synced_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     manager = db.relationship("User", foreign_keys=[manager_id], backref="managed_clients")
     deals = db.relationship(
@@ -261,6 +326,28 @@ class Client(db.Model):
     @property
     def won_deals_amount(self) -> float:
         return sum((d.amount or 0.0) for d in self.deals.all() if d.stage == "won")
+
+    @property
+    def invoiced_amount(self) -> float:
+        invs = self.invoices.all() if hasattr(self, "invoices") else []
+        return sum(float(i.amount or 0.0) for i in invs if i.status != "cancelled")
+
+    @property
+    def paid_amount(self) -> float:
+        invs = self.invoices.all() if hasattr(self, "invoices") else []
+        return sum(float(i.paid_amount or 0.0) for i in invs if i.status != "cancelled")
+
+    @property
+    def debt_amount(self) -> float:
+        return max(0.0, self.invoiced_amount - self.paid_amount)
+
+    @property
+    def sync_label(self) -> str:
+        return sync_status_meta(self.sync_status)[0]
+
+    @property
+    def sync_badge(self) -> str:
+        return sync_status_meta(self.sync_status)[1]
 
 
 class Deal(db.Model):
@@ -620,3 +707,486 @@ def emit_live_event(
     )
     db.session.add(ev)
     return ev
+
+
+def sync_status_meta(sync_status: Optional[str]) -> Tuple[str, str]:
+    """Возвращает человекочитаемый статус и Bootstrap-класс для статуса синхронизации с 1С."""
+    return {
+        "synced": ("Синхронизирован с 1С", "success"),
+        "pending": ("Ожидает выгрузки в 1С", "warning text-dark"),
+        "error": ("Ошибка обмена 1С", "danger"),
+        "local": ("Только в CRM", "secondary"),
+    }.get(sync_status or "local", ("Только в CRM", "secondary"))
+
+
+class Contract(db.Model):
+    """Договор на проектирование / оказание услуг с заказчиком (синхронизируется с 1С)."""
+    __tablename__ = "contracts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    number = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    title = db.Column(db.String(200), nullable=False)
+    contract_date = db.Column(db.Date, nullable=False, default=date.today)
+    valid_until = db.Column(db.Date, nullable=True)
+
+    client_id = db.Column(
+        db.Integer, db.ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    deal_id = db.Column(
+        db.Integer, db.ForeignKey("deals.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    total_amount = db.Column(db.Float, nullable=False, default=0.0)
+    vat_rate = db.Column(db.Float, nullable=False, default=0.0)
+    status = db.Column(db.String(20), nullable=False, default="active")  # draft, active, completed, terminated
+    notes = db.Column(db.Text, default="")
+
+    external_1c_guid = db.Column(db.String(64), nullable=True, index=True)
+    external_1c_code = db.Column(db.String(40), default="")
+    sync_status = db.Column(db.String(20), default="local")
+    last_synced_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    client = db.relationship("Client", backref=db.backref("contracts", lazy="dynamic"))
+    deal = db.relationship("Deal", backref=db.backref("contracts", lazy="dynamic"))
+    project = db.relationship("Project", backref=db.backref("contracts", lazy="dynamic"))
+
+    @property
+    def status_label(self) -> str:
+        return {
+            "draft": "Черновик",
+            "active": "Действующий",
+            "completed": "Исполнен",
+            "terminated": "Расторгнут",
+        }.get(self.status, self.status)
+
+    @property
+    def status_badge(self) -> str:
+        return {
+            "draft": "secondary",
+            "active": "primary",
+            "completed": "success",
+            "terminated": "danger",
+        }.get(self.status, "secondary")
+
+    @property
+    def sync_label(self) -> str:
+        return sync_status_meta(self.sync_status)[0]
+
+    @property
+    def sync_badge(self) -> str:
+        return sync_status_meta(self.sync_status)[1]
+
+
+class PaymentStage(db.Model):
+    """Этап оплаты по договору / проекту (аванс, ЭП, АГР, П, РД, АН)."""
+    __tablename__ = "payment_stages"
+
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(160), nullable=False)
+    stage_code = db.Column(db.String(30), default="Этап")
+    percent = db.Column(db.Float, default=0.0)
+    planned_amount = db.Column(db.Float, nullable=False, default=0.0)
+    planned_date = db.Column(db.Date, nullable=False, default=date.today)
+    status = db.Column(db.String(20), nullable=False, default="planned")  # planned, invoiced, paid, overdue
+    position = db.Column(db.Integer, default=0)
+
+    contract_id = db.Column(
+        db.Integer, db.ForeignKey("contracts.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    deal_id = db.Column(
+        db.Integer, db.ForeignKey("deals.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    contract = db.relationship(
+        "Contract",
+        backref=db.backref("payment_stages", lazy="dynamic", order_by="PaymentStage.position.asc()"),
+    )
+    project = db.relationship(
+        "Project",
+        backref=db.backref("payment_stages", lazy="dynamic", order_by="PaymentStage.planned_date.asc()"),
+    )
+    deal = db.relationship("Deal", backref=db.backref("payment_stages", lazy="dynamic"))
+
+    @property
+    def effective_status(self) -> str:
+        if self.status == "planned" and self.planned_date < date.today():
+            return "overdue"
+        return self.status
+
+    @property
+    def status_label(self) -> str:
+        return {
+            "planned": "Запланирован",
+            "invoiced": "Выставлен счёт",
+            "paid": "Оплачен",
+            "overdue": "Просрочен",
+        }.get(self.effective_status, self.status)
+
+    @property
+    def status_badge(self) -> str:
+        return {
+            "planned": "secondary",
+            "invoiced": "info text-dark",
+            "paid": "success",
+            "overdue": "danger",
+        }.get(self.effective_status, "secondary")
+
+
+class FinanceInvoice(db.Model):
+    """Счёт на оплату покупателю (выставляется в CRM и/или синхронизируется с 1С)."""
+    __tablename__ = "finance_invoices"
+
+    id = db.Column(db.Integer, primary_key=True)
+    number = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    issue_date = db.Column(db.Date, nullable=False, default=date.today)
+    due_date = db.Column(db.Date, nullable=False, default=lambda: date.today() + timedelta(days=10))
+    title = db.Column(db.String(220), nullable=False)
+
+    client_id = db.Column(
+        db.Integer, db.ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    deal_id = db.Column(
+        db.Integer, db.ForeignKey("deals.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    contract_id = db.Column(
+        db.Integer, db.ForeignKey("contracts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    payment_stage_id = db.Column(
+        db.Integer, db.ForeignKey("payment_stages.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+
+    amount = db.Column(db.Float, nullable=False, default=0.0)
+    vat_rate = db.Column(db.Float, nullable=False, default=0.0)
+    paid_amount = db.Column(db.Float, nullable=False, default=0.0)
+    # draft, issued, partial, paid, overdue, cancelled
+    status = db.Column(db.String(20), nullable=False, default="issued", index=True)
+    notes = db.Column(db.Text, default="")
+
+    external_1c_guid = db.Column(db.String(64), nullable=True, index=True)
+    external_1c_number = db.Column(db.String(40), default="")
+    sync_status = db.Column(db.String(20), default="local")
+    last_synced_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    client = db.relationship("Client", backref=db.backref("invoices", lazy="dynamic"))
+    project = db.relationship("Project", backref=db.backref("invoices", lazy="dynamic"))
+    deal = db.relationship("Deal", backref=db.backref("invoices", lazy="dynamic"))
+    contract = db.relationship("Contract", backref=db.backref("invoices", lazy="dynamic"))
+    payment_stage = db.relationship("PaymentStage", backref=db.backref("invoices", lazy="dynamic"))
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+    @property
+    def remaining_amount(self) -> float:
+        return round(max(0.0, float(self.amount or 0.0) - float(self.paid_amount or 0.0)), 2)
+
+    @property
+    def vat_amount(self) -> float:
+        rate = float(self.vat_rate or 0.0)
+        if rate <= 0:
+            return 0.0
+        return round(float(self.amount or 0.0) * rate / (100.0 + rate), 2)
+
+    @property
+    def is_overdue(self) -> bool:
+        return self.status not in ("paid", "cancelled", "draft") and self.due_date < date.today()
+
+    @property
+    def effective_status(self) -> str:
+        if self.is_overdue:
+            return "overdue"
+        return self.status
+
+    @property
+    def status_label(self) -> str:
+        return {
+            "draft": "Черновик",
+            "issued": "Выставлен",
+            "partial": "Оплачен частично",
+            "paid": "Оплачен",
+            "overdue": "Просрочен",
+            "cancelled": "Отменён",
+        }.get(self.effective_status, self.status)
+
+    @property
+    def status_badge(self) -> str:
+        return {
+            "draft": "secondary",
+            "issued": "primary",
+            "partial": "warning text-dark",
+            "paid": "success",
+            "overdue": "danger",
+            "cancelled": "dark",
+        }.get(self.effective_status, "secondary")
+
+    @property
+    def sync_label(self) -> str:
+        return sync_status_meta(self.sync_status)[0]
+
+    @property
+    def sync_badge(self) -> str:
+        return sync_status_meta(self.sync_status)[1]
+
+    def recalculate_payment_status(self) -> None:
+        """Пересчитывает оплаченную сумму и статус счёта на основе подтверждённых транзакций."""
+        if self.status == "cancelled":
+            return
+        txs = self.transactions.filter_by(tx_type="income", status="confirmed").all()
+        if txs:
+            self.paid_amount = round(sum(float(t.amount or 0.0) for t in txs), 2)
+        amt = float(self.amount or 0.0)
+        paid = float(self.paid_amount or 0.0)
+        if amt > 0 and paid >= amt - 0.01:
+            self.status = "paid"
+            if self.payment_stage:
+                self.payment_stage.status = "paid"
+        elif paid > 0:
+            self.status = "partial"
+            if self.payment_stage and self.payment_stage.status == "planned":
+                self.payment_stage.status = "invoiced"
+        elif self.status in ("paid", "partial"):
+            self.status = "issued"
+
+
+class FinanceTransaction(db.Model):
+    """Финансовая операция (поступление от заказчика или расход по проекту/бюро)."""
+    __tablename__ = "finance_transactions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tx_number = db.Column(db.String(50), default="", index=True)
+    tx_type = db.Column(db.String(20), nullable=False, default="income", index=True)  # income | expense
+    tx_date = db.Column(db.Date, nullable=False, default=date.today, index=True)
+    amount = db.Column(db.Float, nullable=False, default=0.0)
+    category = db.Column(db.String(100), nullable=False, default="Оплата по договору")
+    counterparty_name = db.Column(db.String(160), default="")
+    counterparty_inn = db.Column(db.String(20), default="")
+
+    client_id = db.Column(
+        db.Integer, db.ForeignKey("clients.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    invoice_id = db.Column(
+        db.Integer, db.ForeignKey("finance_invoices.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    contract_id = db.Column(
+        db.Integer, db.ForeignKey("contracts.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+
+    payment_method = db.Column(db.String(20), default="bank")  # bank | cash | card
+    purpose = db.Column(db.Text, default="")
+    status = db.Column(db.String(20), nullable=False, default="confirmed")  # planned | confirmed | cancelled
+
+    external_1c_guid = db.Column(db.String(64), nullable=True, index=True)
+    external_1c_doc_type = db.Column(db.String(80), default="")
+    sync_status = db.Column(db.String(20), default="local")
+    last_synced_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    client = db.relationship("Client", backref=db.backref("transactions", lazy="dynamic"))
+    project = db.relationship("Project", backref=db.backref("transactions", lazy="dynamic"))
+    invoice = db.relationship("FinanceInvoice", backref=db.backref("transactions", lazy="dynamic"))
+    contract = db.relationship("Contract", backref=db.backref("transactions", lazy="dynamic"))
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+    @property
+    def type_label(self) -> str:
+        return "Поступление" if self.tx_type == "income" else "Расход"
+
+    @property
+    def type_badge(self) -> str:
+        return "success" if self.tx_type == "income" else "danger"
+
+    @property
+    def method_label(self) -> str:
+        return {"bank": "Расчётный счёт", "cash": "Касса", "card": "Бизнес-карта"}.get(
+            self.payment_method, self.payment_method
+        )
+
+    @property
+    def sync_label(self) -> str:
+        return sync_status_meta(self.sync_status)[0]
+
+    @property
+    def sync_badge(self) -> str:
+        return sync_status_meta(self.sync_status)[1]
+
+
+class FinanceAct(db.Model):
+    """Акт выполненных работ / УПД / КС-2 (двусторонний обмен с РеализацияТоваровУслуг в 1С)."""
+    __tablename__ = "finance_acts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    number = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    act_date = db.Column(db.Date, nullable=False, default=date.today)
+    title = db.Column(db.String(220), nullable=False)
+
+    client_id = db.Column(
+        db.Integer, db.ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id = db.Column(
+        db.Integer, db.ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    contract_id = db.Column(
+        db.Integer, db.ForeignKey("contracts.id", ondelete="SET NULL"), nullable=True
+    )
+    invoice_id = db.Column(
+        db.Integer, db.ForeignKey("finance_invoices.id", ondelete="SET NULL"), nullable=True
+    )
+
+    amount = db.Column(db.Float, nullable=False, default=0.0)
+    vat_rate = db.Column(db.Float, nullable=False, default=0.0)
+    status = db.Column(db.String(20), nullable=False, default="draft")  # draft, sent, signed, rejected
+    notes = db.Column(db.Text, default="")
+
+    external_1c_guid = db.Column(db.String(64), nullable=True, index=True)
+    sync_status = db.Column(db.String(20), default="local")
+    last_synced_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    client = db.relationship("Client", backref=db.backref("acts", lazy="dynamic"))
+    project = db.relationship("Project", backref=db.backref("acts", lazy="dynamic"))
+    contract = db.relationship("Contract", backref=db.backref("acts", lazy="dynamic"))
+    invoice = db.relationship("FinanceInvoice", backref=db.backref("acts", lazy="dynamic"))
+
+    @property
+    def status_label(self) -> str:
+        return {
+            "draft": "Черновик",
+            "sent": "Передан заказчику",
+            "signed": "Подписан (ЭДО / Бумага)",
+            "rejected": "Замечания / Отклонён",
+        }.get(self.status, self.status)
+
+    @property
+    def status_badge(self) -> str:
+        return {
+            "draft": "secondary",
+            "sent": "info text-dark",
+            "signed": "success",
+            "rejected": "danger",
+        }.get(self.status, "secondary")
+
+    @property
+    def sync_label(self) -> str:
+        return sync_status_meta(self.sync_status)[0]
+
+    @property
+    def sync_badge(self) -> str:
+        return sync_status_meta(self.sync_status)[1]
+
+
+class Integration1CConfig(db.Model):
+    """Конфигурация подключения и маппинга метаданных 1С (OData / HTTP-сервис / Эмулятор)."""
+    __tablename__ = "integration_1c_configs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False, default="1С:Бухгалтерия 3.0 (Основная база)")
+    # mock_1c | odata_buh30 | odata_unf | http_service
+    adapter_type = db.Column(db.String(30), nullable=False, default="mock_1c")
+    is_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    # bidirectional | crm_to_1c | 1c_to_crm
+    sync_direction = db.Column(db.String(20), nullable=False, default="bidirectional")
+
+    base_url = db.Column(db.String(255), default="https://1c.your-company.ru/buh/odata/standard.odata")
+    username = db.Column(db.String(100), default="odata_sync")
+    password_enc = db.Column(db.String(255), default="")
+    api_token = db.Column(db.String(128), nullable=False, default=lambda: _secrets.token_urlsafe(24))
+
+    organization_name = db.Column(db.String(180), default="ООО «АРХ-БЮРО ПРОЕКТ»")
+    organization_inn = db.Column(db.String(20), default="7709123456")
+    organization_kpp = db.Column(db.String(20), default="770901001")
+    organization_bik = db.Column(db.String(20), default="044525225")
+    organization_bank = db.Column(db.String(160), default="ПАО СБЕРБАНК г. Москва")
+    organization_account = db.Column(db.String(30), default="40702810938000123456")
+    organization_corr_account = db.Column(db.String(30), default="30101810400000000225")
+    default_vat_rate = db.Column(db.Float, default=0.0)
+    auto_sync_minutes = db.Column(db.Integer, default=15)
+
+    entity_mapping_json = db.Column(db.Text, nullable=False, default="{}")
+
+    last_sync_at = db.Column(db.DateTime, nullable=True)
+    last_sync_status = db.Column(db.String(20), default="never")  # never | success | partial | error
+    last_sync_message = db.Column(db.String(255), default="Синхронизация ещё не запускалась")
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    @property
+    def entity_mapping(self) -> dict:
+        try:
+            return _json.loads(self.entity_mapping_json or "{}")
+        except Exception:
+            return {}
+
+    @property
+    def adapter_label(self) -> str:
+        return {
+            "mock_1c": "1С:Бухгалтерия 3.0 (Встроенный стенд-эмулятор)",
+            "odata_buh30": "1С:Бухгалтерия 3.0 / 1С:Фреш (REST OData)",
+            "odata_unf": "1С:Управление нашей фирмой (REST OData)",
+            "http_service": "1С HTTP-сервис / Локальный агент",
+        }.get(self.adapter_type, self.adapter_type)
+
+
+class Integration1CLog(db.Model):
+    """Журнал операций двустороннего обмена между ARCH_CRM и 1С."""
+    __tablename__ = "integration_1c_logs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    direction = db.Column(db.String(30), nullable=False, default="bidirectional")
+    adapter_type = db.Column(db.String(30), nullable=False, default="mock_1c")
+    status = db.Column(db.String(20), nullable=False, default="success")  # success | partial | error
+    entity_type = db.Column(db.String(30), nullable=False, default="batch")
+    entity_id = db.Column(db.Integer, nullable=True)
+    external_1c_guid = db.Column(db.String(64), nullable=True)
+    summary = db.Column(db.String(255), nullable=False, default="")
+    details_json = db.Column(db.Text, nullable=False, default="{}")
+    created_count = db.Column(db.Integer, default=0)
+    updated_count = db.Column(db.Integer, default=0)
+    error_count = db.Column(db.Integer, default=0)
+    actor_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+    actor = db.relationship("User", foreign_keys=[actor_id])
+
+    @property
+    def details(self) -> dict:
+        try:
+            return _json.loads(self.details_json or "{}")
+        except Exception:
+            return {}
+
+
+class Mock1CObject(db.Model):
+    """Локальная виртуальная база 1С (для тестирования двустороннего OData-обмена без реального сервера 1С)."""
+    __tablename__ = "mock_1c_objects"
+
+    id = db.Column(db.Integer, primary_key=True)
+    entity_kind = db.Column(db.String(100), nullable=False, index=True)
+    ref_key = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    code_or_number = db.Column(db.String(80), default="", index=True)
+    payload_json = db.Column(db.Text, nullable=False, default="{}")
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    @property
+    def payload(self) -> dict:
+        try:
+            return _json.loads(self.payload_json or "{}")
+        except Exception:
+            return {}

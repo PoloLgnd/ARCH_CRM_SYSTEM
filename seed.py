@@ -1,3 +1,4 @@
+import json as _json
 from datetime import date, datetime, timedelta
 from models import (
     db,
@@ -10,6 +11,13 @@ from models import (
     CalendarEvent,
     Client,
     Deal,
+    Contract,
+    PaymentStage,
+    FinanceInvoice,
+    FinanceTransaction,
+    FinanceAct,
+    Integration1CConfig,
+    Integration1CLog,
 )
 
 
@@ -67,6 +75,14 @@ def seed_database():
         name="ГК «Северная Столица Девелопмент»",
         client_type="company",
         inn="7704389210",
+        kpp="770401001",
+        ogrn="1147746123456",
+        legal_address="123112, г. Москва, Пресненская наб., д. 12",
+        bank_name="ПАО Банк ВТБ",
+        bik="044525187",
+        bank_account="40702810100000045120",
+        corr_account="30101810700000000187",
+        tax_mode="ОСНО (НДС 20%)",
         contact_person="Воронцов Игорь Сергеевич",
         phone="+7 (495) 740-18-92",
         email="vorontsov@sever-dev.ru",
@@ -80,6 +96,14 @@ def seed_database():
         name="ООО «Акварель Ритейл Групп»",
         client_type="company",
         inn="7810542918",
+        kpp="781001001",
+        ogrn="1167847198230",
+        legal_address="196128, г. Санкт-Петербург, Московский пр-т, д. 145",
+        bank_name="ПАО Сбербанк",
+        bik="044030653",
+        bank_account="40702810855000019283",
+        corr_account="30101810500000000653",
+        tax_mode="ОСНО (НДС 20%)",
         contact_person="Белова Дарья Андреевна",
         phone="+7 (812) 602-44-11",
         email="d.belova@aquarelle-group.ru",
@@ -497,4 +521,372 @@ def seed_database():
                 )
             )
 
+    db.session.commit()
+    seed_finance_demo_data()
+
+
+def seed_finance_demo_data():
+    """
+    Заполняет финансовые сущности и конфигурацию 1С демонстрационными данными архитектурного бюро,
+    если таблица договоров ещё пуста (безопасно для уже существующей локальной базы).
+    """
+    if Integration1CConfig.query.first() is None:
+        default_map = {
+            "clients": "Catalog_Контрагенты",
+            "contracts": "Catalog_ДоговорыКонтрагентов",
+            "invoices": "Document_СчетНаОплатуПокупателю",
+            "income_payments": "Document_ПоступлениеНаРасчетныйСчет",
+            "expense_payments": "Document_СписаниеСРасчетногоСчета",
+            "acts": "Document_РеализацияТоваровУслуг",
+        }
+        db.session.add(
+            Integration1CConfig(
+                name="1С:Бухгалтерия 3.0 (Основная база)",
+                adapter_type="mock_1c",
+                is_enabled=True,
+                sync_direction="bidirectional",
+                base_url="https://1c.your-company.ru/buh/odata/standard.odata",
+                username="odata_sync",
+                entity_mapping_json=_json.dumps(default_map, ensure_ascii=False, indent=2),
+            )
+        )
+        db.session.commit()
+
+    if Contract.query.first() is not None:
+        return
+
+    clients = Client.query.order_by(Client.id.asc()).all()
+    projects = Project.query.order_by(Project.id.asc()).all()
+    if not clients or not projects:
+        return
+
+    today = date.today()
+    admin_user = User.query.filter_by(role="admin").first() or User.query.first()
+    actor_id = admin_user.id if admin_user else None
+
+    p_by_code = {p.code: p for p in projects}
+    d_by_code = {d.code: d for d in Deal.query.all()}
+
+    p1 = p_by_code.get("PRJ-101") or projects[0]
+    p2 = p_by_code.get("PRJ-102") or (projects[1] if len(projects) > 1 else projects[0])
+    p3 = p_by_code.get("PRJ-103") or (projects[2] if len(projects) > 2 else projects[0])
+    p4 = p_by_code.get("PRJ-104") or (projects[3] if len(projects) > 3 else projects[0])
+
+    # Заполним банковские реквизиты у существующих клиентов, если они пустые
+    if p1.client_record and not p1.client_record.kpp:
+        p1.client_record.kpp = "770401001"
+        p1.client_record.ogrn = "1147746123456"
+        p1.client_record.bank_name = "ПАО Банк ВТБ"
+        p1.client_record.bik = "044525187"
+        p1.client_record.bank_account = "40702810100000045120"
+        p1.client_record.tax_mode = "ОСНО (НДС 20%)"
+    if p2.client_record and not p2.client_record.kpp:
+        p2.client_record.kpp = "781001001"
+        p2.client_record.ogrn = "1167847198230"
+        p2.client_record.bank_name = "ПАО Сбербанк"
+        p2.client_record.bik = "044030653"
+        p2.client_record.bank_account = "40702810855000019283"
+        p2.client_record.tax_mode = "ОСНО (НДС 20%)"
+
+    ct1 = Contract(
+        number="ДОГ-2026/01",
+        title="Договор на разработку АГР и Стадии П ЖК «Горизонт»",
+        contract_date=today - timedelta(days=32),
+        valid_until=today + timedelta(days=120),
+        client_id=p1.client_id or clients[0].id,
+        deal_id=d_by_code["DEAL-101"].id if "DEAL-101" in d_by_code else None,
+        project_id=p1.id,
+        total_amount=4850000,
+        vat_rate=20.0,
+        status="active",
+    )
+    ct2 = Contract(
+        number="ДОГ-2026/02",
+        title="Договор на РД и дизайн-проект бутик-отеля «Невский Пассаж»",
+        contract_date=today - timedelta(days=25),
+        valid_until=today + timedelta(days=90),
+        client_id=p2.client_id or clients[0].id,
+        deal_id=d_by_code["DEAL-102"].id if "DEAL-102" in d_by_code else None,
+        project_id=p2.id,
+        total_amount=3600000,
+        vat_rate=20.0,
+        status="active",
+    )
+    ct3 = Contract(
+        number="ДОГ-2026/03",
+        title="Комплексное проектирование резиденции «Барвиха Хиллс»",
+        contract_date=today - timedelta(days=18),
+        valid_until=today + timedelta(days=75),
+        client_id=p3.client_id or clients[0].id,
+        deal_id=d_by_code["DEAL-103"].id if "DEAL-103" in d_by_code else None,
+        project_id=p3.id,
+        total_amount=2400000,
+        vat_rate=0.0,
+        status="active",
+    )
+    ct4 = Contract(
+        number="ДОГ-2026/04",
+        title="Концепция и ПД благоустройства Южной набережной",
+        contract_date=today - timedelta(days=5),
+        valid_until=today + timedelta(days=150),
+        client_id=p4.client_id or clients[0].id,
+        project_id=p4.id,
+        total_amount=3150000,
+        vat_rate=20.0,
+        status="active",
+    )
+    db.session.add_all([ct1, ct2, ct3, ct4])
+    db.session.flush()
+
+    stages = [
+        PaymentStage(contract_id=ct1.id, project_id=p1.id, title="Аванс 40% (старт концепции)", stage_code="Аванс", percent=40, planned_amount=1940000, planned_date=today - timedelta(days=28), status="paid", position=1),
+        PaymentStage(contract_id=ct1.id, project_id=p1.id, title="Этап 2: Сдача буклета АГР", stage_code="АГР", percent=30, planned_amount=1455000, planned_date=today + timedelta(days=5), status="invoiced", position=2),
+        PaymentStage(contract_id=ct1.id, project_id=p1.id, title="Этап 3: Завершение Стадии П", stage_code="П", percent=30, planned_amount=1455000, planned_date=today + timedelta(days=28), status="planned", position=3),
+        PaymentStage(contract_id=ct2.id, project_id=p2.id, title="Аванс 50% по разделу КР и ИОС", stage_code="Аванс", percent=50, planned_amount=1800000, planned_date=today - timedelta(days=20), status="paid", position=1),
+        PaymentStage(contract_id=ct2.id, project_id=p2.id, title="Этап 2: Выдача сводного комплекта РД", stage_code="РД", percent=50, planned_amount=1800000, planned_date=today + timedelta(days=14), status="invoiced", position=2),
+        PaymentStage(contract_id=ct3.id, project_id=p3.id, title="Аванс и эскизный проект (50%)", stage_code="ЭП", percent=50, planned_amount=1200000, planned_date=today - timedelta(days=12), status="paid", position=1),
+        PaymentStage(contract_id=ct3.id, project_id=p3.id, title="Окончательный расчёт (АР+КР+Интерьер)", stage_code="РД", percent=50, planned_amount=1200000, planned_date=today - timedelta(days=1), status="invoiced", position=2),
+    ]
+    db.session.add_all(stages)
+    db.session.flush()
+
+    inv1 = FinanceInvoice(
+        number="СЧ-2026-001",
+        issue_date=today - timedelta(days=30),
+        due_date=today - timedelta(days=20),
+        title="Аванс 40% по договору ДОГ-2026/01 (ЖК «Горизонт»)",
+        client_id=ct1.client_id,
+        project_id=p1.id,
+        contract_id=ct1.id,
+        payment_stage_id=stages[0].id,
+        created_by_id=actor_id,
+        amount=1940000,
+        vat_rate=20.0,
+        paid_amount=1940000,
+        status="paid",
+    )
+    inv2 = FinanceInvoice(
+        number="СЧ-2026-002",
+        issue_date=today - timedelta(days=4),
+        due_date=today + timedelta(days=6),
+        title="Этап 2 (АГР) по договору ДОГ-2026/01 (ЖК «Горизонт»)",
+        client_id=ct1.client_id,
+        project_id=p1.id,
+        contract_id=ct1.id,
+        payment_stage_id=stages[1].id,
+        created_by_id=actor_id,
+        amount=1455000,
+        vat_rate=20.0,
+        paid_amount=0,
+        status="issued",
+    )
+    inv3 = FinanceInvoice(
+        number="СЧ-2026-003",
+        issue_date=today - timedelta(days=22),
+        due_date=today - timedelta(days=14),
+        title="Аванс 50% по бутик-отелю «Невский Пассаж»",
+        client_id=ct2.client_id,
+        project_id=p2.id,
+        contract_id=ct2.id,
+        payment_stage_id=stages[3].id,
+        created_by_id=actor_id,
+        amount=1800000,
+        vat_rate=20.0,
+        paid_amount=1800000,
+        status="paid",
+    )
+    inv4 = FinanceInvoice(
+        number="СЧ-2026-004",
+        issue_date=today - timedelta(days=6),
+        due_date=today + timedelta(days=8),
+        title="Промежуточный платёж по стадии РД (Невский Пассаж)",
+        client_id=ct2.client_id,
+        project_id=p2.id,
+        contract_id=ct2.id,
+        payment_stage_id=stages[4].id,
+        created_by_id=actor_id,
+        amount=900000,
+        vat_rate=20.0,
+        paid_amount=450000,
+        status="partial",
+    )
+    inv5 = FinanceInvoice(
+        number="СЧ-2026-005",
+        issue_date=today - timedelta(days=16),
+        due_date=today - timedelta(days=10),
+        title="Аванс 50% по резиденции «Барвиха Хиллс»",
+        client_id=ct3.client_id,
+        project_id=p3.id,
+        contract_id=ct3.id,
+        payment_stage_id=stages[5].id,
+        created_by_id=actor_id,
+        amount=1200000,
+        vat_rate=0.0,
+        paid_amount=1200000,
+        status="paid",
+    )
+    inv6 = FinanceInvoice(
+        number="СЧ-2026-006",
+        issue_date=today - timedelta(days=14),
+        due_date=today - timedelta(days=3),
+        title="Закрытие этапа КР и инженерии «Барвиха Хиллс»",
+        client_id=ct3.client_id,
+        project_id=p3.id,
+        contract_id=ct3.id,
+        payment_stage_id=stages[6].id,
+        created_by_id=actor_id,
+        amount=600000,
+        vat_rate=0.0,
+        paid_amount=0,
+        status="issued",
+    )
+    db.session.add_all([inv1, inv2, inv3, inv4, inv5, inv6])
+    db.session.flush()
+
+    txs = [
+        FinanceTransaction(
+            tx_number="ПП-401",
+            tx_type="income",
+            tx_date=today - timedelta(days=27),
+            amount=1940000,
+            category="Аванс по договору",
+            counterparty_name=p1.client_name,
+            counterparty_inn=p1.client_record.inn if p1.client_record else "",
+            client_id=ct1.client_id,
+            project_id=p1.id,
+            invoice_id=inv1.id,
+            contract_id=ct1.id,
+            created_by_id=actor_id,
+            purpose="Оплата по счёту СЧ-2026-001 (аванс ЖК «Горизонт»)",
+            status="confirmed",
+        ),
+        FinanceTransaction(
+            tx_number="ПП-412",
+            tx_type="income",
+            tx_date=today - timedelta(days=19),
+            amount=1800000,
+            category="Аванс по договору",
+            counterparty_name=p2.client_name,
+            counterparty_inn=p2.client_record.inn if p2.client_record else "",
+            client_id=ct2.client_id,
+            project_id=p2.id,
+            invoice_id=inv3.id,
+            contract_id=ct2.id,
+            created_by_id=actor_id,
+            purpose="Оплата по счёту СЧ-2026-003 (Невский Пассаж)",
+            status="confirmed",
+        ),
+        FinanceTransaction(
+            tx_number="ПП-428",
+            tx_type="income",
+            tx_date=today - timedelta(days=13),
+            amount=1200000,
+            category="Оплата по договору",
+            counterparty_name=p3.client_name,
+            client_id=ct3.client_id,
+            project_id=p3.id,
+            invoice_id=inv5.id,
+            contract_id=ct3.id,
+            created_by_id=actor_id,
+            purpose="Оплата по счёту СЧ-2026-005 (Барвиха Хиллс)",
+            status="confirmed",
+        ),
+        FinanceTransaction(
+            tx_number="ПП-441",
+            tx_type="income",
+            tx_date=today - timedelta(days=3),
+            amount=450000,
+            category="Оплата по договору",
+            counterparty_name=p2.client_name,
+            counterparty_inn=p2.client_record.inn if p2.client_record else "",
+            client_id=ct2.client_id,
+            project_id=p2.id,
+            invoice_id=inv4.id,
+            contract_id=ct2.id,
+            created_by_id=actor_id,
+            purpose="Частичная оплата по счёту СЧ-2026-004 (стадия РД)",
+            status="confirmed",
+        ),
+        FinanceTransaction(
+            tx_number="РС-108",
+            tx_type="expense",
+            tx_date=today - timedelta(days=15),
+            amount=380000,
+            category="Субподряд (инженерия/визуализация)",
+            counterparty_name="ООО «ГеоТехПроект»",
+            counterparty_inn="7708451290",
+            project_id=p1.id,
+            created_by_id=actor_id,
+            purpose="Расчёт инсоляции, КЕО и инженерные изыскания для ЖК «Горизонт»",
+            status="confirmed",
+        ),
+        FinanceTransaction(
+            tx_number="РС-114",
+            tx_type="expense",
+            tx_date=today - timedelta(days=9),
+            amount=420000,
+            category="Субподряд (инженерия/визуализация)",
+            counterparty_name="Студия «BIM-Инжиниринг»",
+            counterparty_inn="7814901233",
+            project_id=p2.id,
+            created_by_id=actor_id,
+            purpose="Разработка разделов ОВиК и обследование несущих конструкций",
+            status="confirmed",
+        ),
+        FinanceTransaction(
+            tx_number="РС-119",
+            tx_type="expense",
+            tx_date=today - timedelta(days=4),
+            amount=165000,
+            category="Софт / Лицензии (BIM)",
+            counterparty_name="ООО «САПР-Софт»",
+            counterparty_inn="7719881022",
+            project_id=None,
+            created_by_id=actor_id,
+            purpose="Продление подписок Autodesk Revit и облачного рендер-кластера",
+            status="confirmed",
+        ),
+        FinanceTransaction(
+            tx_number="РС-122",
+            tx_type="expense",
+            tx_date=today - timedelta(days=2),
+            amount=210000,
+            category="Субподряд (инженерия/визуализация)",
+            counterparty_name="ИП Воронцов Д.А. (Дендрология)",
+            counterparty_inn="502481920134",
+            project_id=p3.id,
+            created_by_id=actor_id,
+            purpose="Топосъёмка, дендроплан и подбор посадочного материала",
+            status="confirmed",
+        ),
+    ]
+    db.session.add_all(txs)
+
+    acts = [
+        FinanceAct(
+            number="АКТ-2026-001",
+            act_date=today - timedelta(days=8),
+            title="Акт сдачи-приёмки: Анализ ГПЗУ и предпроектная концепция ЖК «Горизонт»",
+            client_id=ct1.client_id,
+            project_id=p1.id,
+            contract_id=ct1.id,
+            invoice_id=inv1.id,
+            amount=1940000,
+            vat_rate=20.0,
+            status="signed",
+        ),
+        FinanceAct(
+            number="АКТ-2026-002",
+            act_date=today - timedelta(days=2),
+            title="Акт КС-2: Обмерные чертежи и раздел КР бутик-отеля «Невский Пассаж»",
+            client_id=ct2.client_id,
+            project_id=p2.id,
+            contract_id=ct2.id,
+            invoice_id=inv3.id,
+            amount=1800000,
+            vat_rate=20.0,
+            status="sent",
+        ),
+    ]
+    db.session.add_all(acts)
     db.session.commit()

@@ -23,25 +23,38 @@
 <div class="row g-3 mb-4">
     <div class="col-lg-5">
         <div class="crm-card p-3 h-100">
-            <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-1">
                 <span class="badge bg-{{ client.type_badge }}">{{ client.type_label }}</span>
-                <span class="badge bg-{{ client.status_badge }}">{{ client.status_label }}</span>
+                <div class="d-flex gap-1">
+                    <span class="badge bg-{{ client.sync_badge }}">{{ client.sync_label }}</span>
+                    <span class="badge bg-{{ client.status_badge }}">{{ client.status_label }}</span>
+                </div>
             </div>
             <dl class="row small mb-0">
-                <dt class="col-4 text-muted">ИНН</dt>
-                <dd class="col-8 fw-semibold">{{ client.inn or '—' }}</dd>
+                <dt class="col-4 text-muted">ИНН / КПП</dt>
+                <dd class="col-8 fw-semibold">{{ client.inn or '—' }}{% if client.kpp %} / {{ client.kpp }}{% endif %}</dd>
+                <dt class="col-4 text-muted">ОГРН</dt>
+                <dd class="col-8">{{ client.ogrn or '—' }}</dd>
+                <dt class="col-4 text-muted">Налоги</dt>
+                <dd class="col-8">{{ client.tax_mode or '—' }}</dd>
+                <dt class="col-4 text-muted">Банк / БИК</dt>
+                <dd class="col-8">{{ client.bank_name or '—' }}{% if client.bik %} (БИК {{ client.bik }}){% endif %}</dd>
+                <dt class="col-4 text-muted">Расч. счёт</dt>
+                <dd class="col-8 font-monospace" style="font-size: 0.78rem;">{{ client.bank_account or '—' }}</dd>
                 <dt class="col-4 text-muted">Контактное лицо</dt>
                 <dd class="col-8 fw-semibold">{{ client.contact_person or '—' }}</dd>
                 <dt class="col-4 text-muted">Телефон</dt>
                 <dd class="col-8">{{ client.phone or '—' }}</dd>
                 <dt class="col-4 text-muted">Email</dt>
                 <dd class="col-8">{{ client.email or '—' }}</dd>
-                <dt class="col-4 text-muted">Адрес</dt>
-                <dd class="col-8">{{ client.city_address or '—' }}</dd>
-                <dt class="col-4 text-muted">Источник</dt>
-                <dd class="col-8">{{ client.source or '—' }}</dd>
+                <dt class="col-4 text-muted">Юр. адрес</dt>
+                <dd class="col-8">{{ client.legal_address or client.city_address or '—' }}</dd>
                 <dt class="col-4 text-muted">Куратор</dt>
                 <dd class="col-8 fw-semibold">{{ client.manager.full_name if client.manager else '—' }}</dd>
+                {% if client.external_1c_guid %}
+                <dt class="col-4 text-muted">GUID 1С</dt>
+                <dd class="col-8 font-monospace text-muted" style="font-size: 0.72rem;">{{ client.external_1c_guid }}</dd>
+                {% endif %}
             </dl>
             {% if client.notes %}
             <div class="mt-3 pt-2 border-top small text-muted">{{ client.notes }}</div>
@@ -108,6 +121,45 @@
                 </table>
             </div>
         </div>
+
+        {% if current_user.can_manage_projects %}
+        <div class="crm-card p-3">
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                <h6 class="fw-bold mb-0">Финансы, счета и взаиморасчёты ({{ invoices|length }})</h6>
+                <div class="d-flex gap-2 small">
+                    <span class="text-success fw-semibold">Оплачено: {{ "{:,.0f}".format(client.paid_amount).replace(",", " ") }} ₽</span>
+                    <span class="text-primary fw-semibold">Долг: {{ "{:,.0f}".format(client.debt_amount).replace(",", " ") }} ₽</span>
+                    <a href="{{ url_for('finance_invoices', client_id=client.id) }}" class="text-decoration-none">Все счета →</a>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Счёт</th>
+                            <th>Назначение</th>
+                            <th class="text-end">Сумма</th>
+                            <th class="text-end">Оплачено</th>
+                            <th>Статус</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for inv in invoices %}
+                        <tr>
+                            <td class="fw-semibold text-nowrap">{{ inv.number }}</td>
+                            <td class="text-truncate" style="max-width: 220px;">{{ inv.title }}</td>
+                            <td class="text-end text-nowrap">{{ "{:,.0f}".format(inv.amount).replace(",", " ") }} ₽</td>
+                            <td class="text-end text-success text-nowrap">{{ "{:,.0f}".format(inv.paid_amount).replace(",", " ") }} ₽</td>
+                            <td><span class="badge bg-{{ inv.status_badge }}">{{ inv.status_label }}</span></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="5" class="text-center text-muted py-3">Счетов по заказчику пока нет</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
     </div>
 </div>
 
@@ -231,8 +283,44 @@
                     </div>
                 </div>
                 <div class="mb-2">
-                    <label class="form-label small fw-semibold">Адрес</label>
+                    <label class="form-label small fw-semibold">Фактический адрес</label>
                     <input type="text" name="city_address" class="form-control" value="{{ client.city_address }}">
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">КПП</label>
+                        <input type="text" name="kpp" class="form-control" value="{{ client.kpp }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">ОГРН / ОГРНИП</label>
+                        <input type="text" name="ogrn" class="form-control" value="{{ client.ogrn }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Налогообложение</label>
+                        <input type="text" name="tax_mode" class="form-control" value="{{ client.tax_mode }}">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Юридический адрес (для 1С и счетов)</label>
+                    <input type="text" name="legal_address" class="form-control" value="{{ client.legal_address }}">
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Банк</label>
+                        <input type="text" name="bank_name" class="form-control" value="{{ client.bank_name }}">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-semibold">БИК</label>
+                        <input type="text" name="bik" class="form-control" value="{{ client.bik }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Расч. счёт</label>
+                        <input type="text" name="bank_account" class="form-control" value="{{ client.bank_account }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">Корр. счёт</label>
+                        <input type="text" name="corr_account" class="form-control" value="{{ client.corr_account }}">
+                    </div>
                 </div>
                 <div>
                     <label class="form-label small fw-semibold">Примечания</label>

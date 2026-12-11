@@ -1,0 +1,34 @@
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div class="nav nav-pills gap-1 bg-white p-1 rounded-3 border">
+        <a href="{{ url_for('finance_overview') }}"
+           class="nav-link btn-sm py-1 px-3 {% if request.endpoint == 'finance_overview' %}active{% else %}text-dark{% endif %}">
+            <i class="bi bi-graph-up-arrow me-1"></i>Обзор и ДДС
+        </a>
+        <a href="{{ url_for('finance_invoices') }}"
+           class="nav-link btn-sm py-1 px-3 {% if request.endpoint == 'finance_invoices' %}active{% else %}text-dark{% endif %}">
+            <i class="bi bi-receipt-cutoff me-1"></i>Счета, Договоры и Акты
+        </a>
+        <a href="{{ url_for('finance_transactions') }}"
+           class="nav-link btn-sm py-1 px-3 {% if request.endpoint == 'finance_transactions' %}active{% else %}text-dark{% endif %}">
+            <i class="bi bi-arrow-left-right me-1"></i>Операции и Этапы
+        </a>
+        <a href="{{ url_for('finance_sync_1c') }}"
+           class="nav-link btn-sm py-1 px-3 {% if request.endpoint == 'finance_sync_1c' %}active{% else %}text-dark{% endif %}">
+            <i class="bi bi-arrow-repeat me-1"></i>Синхронизация 1С
+        </a>
+    </div>
+
+    {% if sync_config is defined and sync_config %}
+    <div class="d-flex align-items-center gap-2">
+        <span class="badge {% if sync_config.last_sync_status == 'success' %}bg-success-subtle text-success border border-success-subtle{% elif sync_config.last_sync_status == 'error' %}bg-danger-subtle text-danger border border-danger-subtle{% else %}bg-secondary-subtle text-secondary border{% endif %}">
+            <i class="bi bi-hdd-network me-1"></i>{{ sync_config.adapter_label }}
+        </span>
+        <form method="POST" action="{{ url_for('sync_1c_run') }}" class="d-inline">
+            <input type="hidden" name="return_to" value="{{ request.full_path }}">
+            <button type="submit" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-arrow-repeat"></i> Обмен с 1С
+            </button>
+        </form>
+    </div>
+    {% endif %}
+</div>

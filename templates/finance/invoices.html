@@ -1,0 +1,550 @@
+{% extends "base.html" %}
+{% block title %}Счета, договоры и акты — ARCH_CRM{% endblock %}
+{% block page_title %}Счета на оплату, договоры и акты{% endblock %}
+{% block live_page_label %}Счета и договоры{% endblock %}
+
+{% block topbar_actions %}
+<div class="d-flex gap-2">
+    <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createInvoiceModal">
+        <i class="bi bi-receipt"></i> Новый счёт
+    </button>
+    <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createContractModal">
+        <i class="bi bi-file-earmark-text"></i> Договор
+    </button>
+    <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#createActModal">
+        <i class="bi bi-file-earmark-check"></i> Акт / УПД
+    </button>
+</div>
+{% endblock %}
+
+{% block content %}
+{% include "finance/_nav.html" %}
+
+<!-- Вкладки раздела -->
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item">
+        <a class="nav-link {% if tab != 'contracts' and tab != 'acts' %}active fw-bold{% endif %}"
+           href="{{ url_for('finance_invoices', tab='invoices') }}">
+            Счета на оплату <span class="badge bg-primary ms-1">{{ invoices|length }}</span>
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if tab == 'contracts' %}active fw-bold{% endif %}"
+           href="{{ url_for('finance_invoices', tab='contracts') }}">
+            Договоры <span class="badge bg-secondary ms-1">{{ contracts|length }}</span>
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if tab == 'acts' %}active fw-bold{% endif %}"
+           href="{{ url_for('finance_invoices', tab='acts') }}">
+            Акты (КС-2 / УПД) <span class="badge bg-info text-dark ms-1">{{ acts|length }}</span>
+        </a>
+    </li>
+</ul>
+
+{% if tab == 'contracts' %}
+<!-- ==================== ДОГОВОРЫ ==================== -->
+<div class="crm-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Номер</th>
+                    <th>Предмет договора</th>
+                    <th>Заказчик</th>
+                    <th>Проект / Сделка</th>
+                    <th class="text-end">Сумма (НДС)</th>
+                    <th>Статус</th>
+                    <th>1С</th>
+                    <th class="text-end">Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ct in contracts %}
+                <tr>
+                    <td class="fw-bold text-nowrap">{{ ct.number }}<div class="text-muted fw-normal" style="font-size: 0.72rem;">от {{ ct.contract_date.strftime('%d.%m.%Y') }}</div></td>
+                    <td>{{ ct.title }}</td>
+                    <td><a href="{{ url_for('client_detail', client_id=ct.client_id) }}" class="text-decoration-none">{{ ct.client.name }}</a></td>
+                    <td>
+                        {% if ct.project %}
+                        <a href="{{ url_for('project_detail', project_id=ct.project.id) }}" class="badge bg-primary-subtle text-primary text-decoration-none">{{ ct.project.code }}</a>
+                        {% endif %}
+                        {% if ct.deal %}
+                        <a href="{{ url_for('deal_detail', deal_id=ct.deal.id) }}" class="badge bg-light text-dark border text-decoration-none">{{ ct.deal.code }}</a>
+                        {% endif %}
+                    </td>
+                    <td class="text-end fw-semibold text-nowrap">
+                        {{ "{:,.0f}".format(ct.total_amount).replace(",", " ") }} ₽
+                        <div class="text-muted fw-normal" style="font-size: 0.7rem;">{% if ct.vat_rate %}НДС {{ ct.vat_rate|int }}%{% else %}Без НДС{% endif %}</div>
+                    </td>
+                    <td><span class="badge bg-{{ ct.status_badge }}">{{ ct.status_label }}</span></td>
+                    <td><span class="badge bg-{{ ct.sync_badge }}">{{ ct.sync_label }}</span></td>
+                    <td class="text-end">
+                        <form method="POST" action="{{ url_for('contract_delete', contract_id=ct.id) }}" class="d-inline" onsubmit="return confirm('Удалить договор {{ ct.number }}?');">
+                            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash3"></i></button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="text-center text-muted py-4">Договоров пока нет</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% elif tab == 'acts' %}
+<!-- ==================== АКТЫ / УПД ==================== -->
+<div class="crm-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Номер</th>
+                    <th>Наименование работ</th>
+                    <th>Заказчик / Проект</th>
+                    <th class="text-end">Сумма</th>
+                    <th>Статус</th>
+                    <th>1С</th>
+                    <th class="text-end">Управление</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for act in acts %}
+                <tr>
+                    <td class="fw-bold text-nowrap">{{ act.number }}<div class="text-muted fw-normal" style="font-size: 0.72rem;">от {{ act.act_date.strftime('%d.%m.%Y') }}</div></td>
+                    <td>{{ act.title }}</td>
+                    <td>
+                        <div>{{ act.client.name }}</div>
+                        {% if act.project %}<span class="badge bg-light text-dark border">{{ act.project.code }}</span>{% endif %}
+                    </td>
+                    <td class="text-end fw-semibold text-nowrap">{{ "{:,.0f}".format(act.amount).replace(",", " ") }} ₽</td>
+                    <td><span class="badge bg-{{ act.status_badge }}">{{ act.status_label }}</span></td>
+                    <td><span class="badge bg-{{ act.sync_badge }}">{{ act.sync_label }}</span></td>
+                    <td class="text-end text-nowrap">
+                        {% if act.status != 'signed' %}
+                        <form method="POST" action="{{ url_for('act_update_status', act_id=act.id) }}" class="d-inline">
+                            <input type="hidden" name="status" value="signed">
+                            <button type="submit" class="btn btn-sm btn-outline-success" title="Отметить подписанным"><i class="bi bi-check2-all"></i> Подписан</button>
+                        </form>
+                        {% endif %}
+                        <form method="POST" action="{{ url_for('act_delete', act_id=act.id) }}" class="d-inline" onsubmit="return confirm('Удалить акт {{ act.number }}?');">
+                            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash3"></i></button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">Актов пока нет</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% else %}
+<!-- ==================== СЧЕТА НА ОПЛАТУ ==================== -->
+<div class="crm-card p-2 px-3 mb-3">
+    <form method="GET" class="row g-2 align-items-center">
+        <input type="hidden" name="tab" value="invoices">
+        <div class="col-md-3">
+            <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Поиск по номеру или назначению...">
+        </div>
+        <div class="col-md-2">
+            <select name="status" class="form-select form-select-sm">
+                <option value="">Все статусы</option>
+                <option value="issued" {% if status_filter == 'issued' %}selected{% endif %}>Выставлен</option>
+                <option value="partial" {% if status_filter == 'partial' %}selected{% endif %}>Частично оплачен</option>
+                <option value="paid" {% if status_filter == 'paid' %}selected{% endif %}>Оплачен</option>
+                <option value="overdue" {% if status_filter == 'overdue' %}selected{% endif %}>Просрочен</option>
+                <option value="draft" {% if status_filter == 'draft' %}selected{% endif %}>Черновик</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select name="client_id" class="form-select form-select-sm">
+                <option value="">Все заказчики</option>
+                {% for c in clients %}
+                <option value="{{ c.id }}" {% if client_filter == c.id %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select name="project_id" class="form-select form-select-sm">
+                <option value="">Все проекты</option>
+                {% for p in projects %}
+                <option value="{{ p.id }}" {% if project_filter == p.id %}selected{% endif %}>{{ p.code }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Найти</button>
+            {% if q or status_filter or client_filter or project_filter %}
+            <a href="{{ url_for('finance_invoices') }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-x-lg"></i></a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+
+<div class="crm-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Номер / Дата</th>
+                    <th>Назначение платежа</th>
+                    <th>Заказчик / Проект</th>
+                    <th class="text-end">Сумма</th>
+                    <th class="text-end">Оплачено / Остаток</th>
+                    <th>Срок оплаты</th>
+                    <th>Статус</th>
+                    <th>1С</th>
+                    <th class="text-end">Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for inv in invoices %}
+                <tr>
+                    <td class="text-nowrap">
+                        <span class="fw-bold">{{ inv.number }}</span>
+                        <div class="text-muted" style="font-size: 0.72rem;">от {{ inv.issue_date.strftime('%d.%m.%Y') }}</div>
+                    </td>
+                    <td>
+                        <div class="fw-semibold">{{ inv.title }}</div>
+                        {% if inv.contract %}<div class="text-muted" style="font-size: 0.72rem;">Договор: {{ inv.contract.number }}</div>{% endif %}
+                    </td>
+                    <td>
+                        <a href="{{ url_for('client_detail', client_id=inv.client_id) }}" class="text-decoration-none d-block">{{ inv.client.name }}</a>
+                        {% if inv.project %}
+                        <a href="{{ url_for('project_detail', project_id=inv.project.id) }}" class="badge bg-light text-primary border text-decoration-none">{{ inv.project.code }}</a>
+                        {% endif %}
+                    </td>
+                    <td class="text-end fw-semibold text-nowrap">
+                        {{ "{:,.0f}".format(inv.amount).replace(",", " ") }} ₽
+                        <div class="text-muted fw-normal" style="font-size: 0.7rem;">{% if inv.vat_rate %}НДС {{ inv.vat_rate|int }}%{% else %}Без НДС{% endif %}</div>
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <span class="text-success fw-semibold">{{ "{:,.0f}".format(inv.paid_amount).replace(",", " ") }} ₽</span>
+                        {% if inv.remaining_amount > 0 %}
+                        <div class="text-muted" style="font-size: 0.72rem;">ост: {{ "{:,.0f}".format(inv.remaining_amount).replace(",", " ") }} ₽</div>
+                        {% endif %}
+                    </td>
+                    <td class="text-nowrap {% if inv.is_overdue %}text-danger fw-bold{% endif %}">{{ inv.due_date.strftime('%d.%m.%Y') }}</td>
+                    <td><span class="badge bg-{{ inv.status_badge }}">{{ inv.status_label }}</span></td>
+                    <td><span class="badge bg-{{ inv.sync_badge }}">{{ inv.sync_label }}</span></td>
+                    <td class="text-end text-nowrap">
+                        {% if inv.status not in ('paid', 'cancelled') %}
+                        <button type="button" class="btn btn-sm btn-outline-success"
+                                data-bs-toggle="modal"
+                                data-bs-target="#payInvoiceModal{{ inv.id }}"
+                                title="Зафиксировать оплату">
+                            <i class="bi bi-cash-stack"></i> Оплата
+                        </button>
+                        {% endif %}
+                        <a href="{{ url_for('finance_invoice_print', invoice_id=inv.id) }}" target="_blank" class="btn btn-sm btn-outline-secondary" title="Печатная форма счёта">
+                            <i class="bi bi-printer"></i>
+                        </a>
+                        <form method="POST" action="{{ url_for('invoice_delete', invoice_id=inv.id) }}" class="d-inline" onsubmit="return confirm('Удалить счёт {{ inv.number }}?');">
+                            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash3"></i></button>
+                        </form>
+                    </td>
+                </tr>
+
+                <!-- Модальное окно оплаты счёта -->
+                {% if inv.status not in ('paid', 'cancelled') %}
+                <div class="modal fade" id="payInvoiceModal{{ inv.id }}" tabindex="-1">
+                    <div class="modal-dialog">
+                        <form method="POST" action="{{ url_for('invoice_register_payment', invoice_id=inv.id) }}" class="modal-content">
+                            <div class="modal-header">
+                                <h6 class="modal-title fw-bold">Оплата по счёту {{ inv.number }}</h6>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body">
+                                <div class="small text-muted mb-2">{{ inv.client.name }} · {{ inv.title }}</div>
+                                <div class="row g-2 mb-2">
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Сумма оплаты (₽) *</label>
+                                        <input type="number" step="0.01" name="amount" class="form-control" value="{{ inv.remaining_amount }}" required>
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Дата поступления</label>
+                                        <input type="date" name="tx_date" class="form-control" value="{{ today.isoformat() }}">
+                                    </div>
+                                </div>
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Номер платёжки</label>
+                                        <input type="text" name="tx_number" class="form-control" placeholder="ПП-501">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-semibold">Способ оплаты</label>
+                                        <select name="payment_method" class="form-select">
+                                            <option value="bank">Расчётный счёт</option>
+                                            <option value="cash">Касса</option>
+                                            <option value="card">Карта</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                                <button type="submit" class="btn btn-success btn-sm">Провести оплату</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+                {% endif %}
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Счетов по заданному фильтру нет</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+<!-- Модальное окно создания счёта -->
+<div class="modal fade" id="createInvoiceModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('invoice_create') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Выставить новый счёт на оплату</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Номер счёта</label>
+                        <input type="text" name="number" class="form-control" value="{{ next_invoice_num }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Дата выставления</label>
+                        <input type="date" name="issue_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Срок оплаты</label>
+                        <input type="date" name="due_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Назначение платежа *</label>
+                    <input type="text" name="title" class="form-control" placeholder="Например: Оплата этапа АГР по договору..." required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Заказчик *</label>
+                        <select name="client_id" class="form-select" required>
+                            <option value="">Выберите заказчика...</option>
+                            {% for c in clients %}
+                            <option value="{{ c.id }}">{{ c.name }}{% if c.inn %} (ИНН {{ c.inn }}){% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Проект</label>
+                        <select name="project_id" class="form-select">
+                            <option value="">Без привязки к проекту</option>
+                            {% for p in projects %}
+                            <option value="{{ p.id }}">{{ p.code }} · {{ p.title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Договор</label>
+                        <select name="contract_id" class="form-select">
+                            <option value="">Без договора</option>
+                            {% for ct in contracts %}
+                            <option value="{{ ct.id }}">{{ ct.number }} · {{ ct.client.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Этап оплаты</label>
+                        <select name="payment_stage_id" class="form-select">
+                            <option value="">Не привязывать</option>
+                            {% for st in stages %}
+                            <option value="{{ st.id }}">{{ st.stage_code }}: {{ st.title }} ({{ "{:,.0f}".format(st.planned_amount).replace(",", " ") }} ₽)</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Сумма (₽) *</label>
+                        <input type="number" step="0.01" name="amount" class="form-control" value="500000" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Ставка НДС</label>
+                        <select name="vat_rate" class="form-select">
+                            <option value="0">Без НДС (0%)</option>
+                            <option value="5">НДС 5%</option>
+                            <option value="7">НДС 7%</option>
+                            <option value="20" selected>НДС 20%</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Статус</label>
+                        <select name="status" class="form-select">
+                            <option value="issued" selected>Выставлен (в очередь 1С)</option>
+                            <option value="draft">Черновик</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Создать счёт</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Модальное окно создания договора -->
+<div class="modal fade" id="createContractModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('contract_create') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Новый договор с заказчиком</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Номер договора</label>
+                        <input type="text" name="number" class="form-control" value="{{ next_contract_num }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Дата договора</label>
+                        <input type="date" name="contract_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Действует до</label>
+                        <input type="date" name="valid_until" class="form-control">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Предмет договора *</label>
+                    <input type="text" name="title" class="form-control" placeholder="Например: Проектирование ЖК..." required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Заказчик *</label>
+                        <select name="client_id" class="form-select" required>
+                            {% for c in clients %}
+                            <option value="{{ c.id }}">{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Проект</label>
+                        <select name="project_id" class="form-select">
+                            <option value="">Без проекта</option>
+                            {% for p in projects %}
+                            <option value="{{ p.id }}">{{ p.code }} · {{ p.title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Сделка</label>
+                        <select name="deal_id" class="form-select">
+                            <option value="">Без сделки</option>
+                            {% for d in deals %}
+                            <option value="{{ d.id }}">{{ d.code }} · {{ d.title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Сумма договора (₽)</label>
+                        <input type="number" step="0.01" name="total_amount" class="form-control" value="2500000">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Ставка НДС</label>
+                        <select name="vat_rate" class="form-select">
+                            <option value="0">Без НДС (0%)</option>
+                            <option value="20" selected>НДС 20%</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Сохранить договор</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Модальное окно создания акта -->
+<div class="modal fade" id="createActModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('act_create') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Новый акт выполненных работ (КС-2 / УПД)</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Номер акта</label>
+                        <input type="text" name="number" class="form-control" value="{{ next_act_num }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Дата акта</label>
+                        <input type="date" name="act_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">Статус</label>
+                        <select name="status" class="form-select">
+                            <option value="sent">Передан заказчику</option>
+                            <option value="signed">Подписан</option>
+                            <option value="draft">Черновик</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Наименование работ / этапа *</label>
+                    <input type="text" name="title" class="form-control" placeholder="Выполнение проектных работ по разделу..." required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Заказчик *</label>
+                        <select name="client_id" class="form-select" required>
+                            {% for c in clients %}
+                            <option value="{{ c.id }}">{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Проект</label>
+                        <select name="project_id" class="form-select">
+                            <option value="">Без проекта</option>
+                            {% for p in projects %}
+                            <option value="{{ p.id }}">{{ p.code }} · {{ p.title }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Сумма акта (₽) *</label>
+                        <input type="number" step="0.01" name="amount" class="form-control" value="500000" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Ставка НДС</label>
+                        <select name="vat_rate" class="form-select">
+                            <option value="0">Без НДС</option>
+                            <option value="20" selected>НДС 20%</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm">Создать акт</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,351 @@
+{% extends "base.html" %}
+{% block title %}Финансы и 1С — ARCH_CRM{% endblock %}
+{% block page_title %}Финансы бюро: ДДС, Дебиторка и Экономика проектов{% endblock %}
+{% block live_page_label %}Финансы{% endblock %}
+
+{% block topbar_actions %}
+<div class="d-flex align-items-center gap-2">
+    <a href="{{ url_for('finance_invoices') }}#newInvoice" class="btn btn-primary btn-sm">
+        <i class="bi bi-receipt"></i> Выставить счёт
+    </a>
+    <a href="{{ url_for('finance_transactions') }}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-plus-lg"></i> Приход / Расход
+    </a>
+    <a href="{{ url_for('api_finance_export_csv') }}" class="btn btn-outline-secondary btn-sm" title="Скачать операции в CSV">
+        <i class="bi bi-download"></i> CSV
+    </a>
+</div>
+{% endblock %}
+
+{% block content %}
+{% include "finance/_nav.html" %}
+
+<!-- Фильтр периода, проекта и заказчика -->
+<div class="crm-card p-2 px-3 mb-3">
+    <form method="GET" class="row g-2 align-items-center">
+        <div class="col-md-3">
+            <select name="period" class="form-select form-select-sm">
+                <option value="all" {% if period == 'all' %}selected{% endif %}>За всё время</option>
+                <option value="month" {% if period == 'month' %}selected{% endif %}>Текущий месяц</option>
+                <option value="quarter" {% if period == 'quarter' %}selected{% endif %}>Текущий квартал</option>
+                <option value="year" {% if period == 'year' %}selected{% endif %}>Текущий год</option>
+            </select>
+        </div>
+        <div class="col-md-4">
+            <select name="project_id" class="form-select form-select-sm">
+                <option value="">Все проекты бюро</option>
+                {% for p in all_projects %}
+                <option value="{{ p.id }}" {% if project_filter == p.id %}selected{% endif %}>{{ p.code }} · {{ p.title }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select name="client_id" class="form-select form-select-sm">
+                <option value="">Все заказчики</option>
+                {% for c in all_clients %}
+                <option value="{{ c.id }}" {% if client_filter == c.id %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Применить</button>
+            {% if period != 'all' or project_filter or client_filter %}
+            <a href="{{ url_for('finance_overview') }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-x-lg"></i></a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+
+<!-- 4 Финансовых KPI -->
+<div class="row g-3 mb-3">
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Поступления (Факт)</div>
+                <div class="fs-4 fw-bold text-success mt-1" id="finKpiIncome">{{ "{:,.0f}".format(total_income).replace(",", " ") }} ₽</div>
+                <div class="small text-muted">Договоров: {{ contracts_count }} · Актов: {{ acts_count }}</div>
+            </div>
+            <div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="bi bi-arrow-down-left-circle"></i></div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Дебиторка (к получению)</div>
+                <div class="fs-4 fw-bold text-primary mt-1" id="finKpiReceivables">{{ "{:,.0f}".format(receivables_total).replace(",", " ") }} ₽</div>
+                <div class="small {% if overdue_count %}text-danger fw-semibold{% else %}text-muted{% endif %}">
+                    {% if overdue_count %}Просрочено: {{ overdue_count }} ({{ "{:,.0f}".format(overdue_amount).replace(",", " ") }} ₽){% else %}Просрочек нет{% endif %}
+                </div>
+            </div>
+            <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-hourglass-split"></i></div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Расходы и субподряд</div>
+                <div class="fs-4 fw-bold text-danger mt-1" id="finKpiExpenses">{{ "{:,.0f}".format(total_expenses).replace(",", " ") }} ₽</div>
+                <div class="small text-muted">Выставлено счетов: {{ "{:,.0f}".format(total_invoiced).replace(",", " ") }} ₽</div>
+            </div>
+            <div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="bi bi-arrow-up-right-circle"></i></div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="text-muted small fw-semibold">Чистый денежный поток</div>
+                <div class="fs-4 fw-bold {% if net_margin >= 0 %}text-dark{% else %}text-danger{% endif %} mt-1" id="finKpiMargin">
+                    {{ "{:,.0f}".format(net_margin).replace(",", " ") }} ₽
+                </div>
+                <div class="small text-success fw-semibold">Маржа по оплатам: {{ margin_pct }}%</div>
+            </div>
+            <div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-piggy-bank"></i></div>
+        </div>
+    </div>
+</div>
+
+<!-- Графики ДДС и Экономики проектов -->
+<div class="row g-3 mb-3">
+    <div class="col-lg-7">
+        <div class="crm-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-bar-chart-line text-primary me-1"></i> Движение денежных средств (ДДС) и план этапов</h6>
+                <span class="badge bg-light text-muted border">По месяцам</span>
+            </div>
+            <div style="height: 260px; position: relative;">
+                <canvas id="cashflowChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="crm-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-pie-chart text-primary me-1"></i> Исполнение бюджетов проектов</h6>
+                <a href="{{ url_for('projects_list') }}" class="small text-decoration-none">Проекты →</a>
+            </div>
+            <div style="height: 260px; position: relative;">
+                <canvas id="projectEconChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Экономика проектов (P&L) -->
+<div class="crm-card overflow-hidden mb-3">
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0"><i class="bi bi-buildings text-primary me-1"></i> Экономика и рентабельность проектов</h6>
+        <span class="small text-muted">План, факт оплат, субподряд и оценка трудозатрат команды</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Проект</th>
+                    <th>Заказчик</th>
+                    <th class="text-end">Бюджет</th>
+                    <th class="text-end">Выставлено</th>
+                    <th class="text-end">Оплачено</th>
+                    <th class="text-end">Дебиторка</th>
+                    <th class="text-end">Расходы</th>
+                    <th class="text-end">Трудозатраты (оценка)</th>
+                    <th class="text-end">Чистая маржа</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in project_economics %}
+                {% set p = row.project %}
+                {% set fs = row.summary %}
+                <tr>
+                    <td>
+                        <a href="{{ url_for('project_detail', project_id=p.id) }}" class="fw-bold text-dark text-decoration-none">
+                            <span class="badge bg-light text-dark border me-1">{{ p.code }}</span>{{ p.title }}
+                        </a>
+                        <div class="text-muted" style="font-size: 0.72rem;">
+                            Этапов оплачено: {{ row.stages_paid }}/{{ row.stages_total }} · Прогресс работ: {{ p.progress }}%
+                        </div>
+                    </td>
+                    <td>{{ p.client_name }}</td>
+                    <td class="text-end fw-semibold text-nowrap">{{ "{:,.0f}".format(fs.budget).replace(",", " ") }} ₽</td>
+                    <td class="text-end text-nowrap">{{ "{:,.0f}".format(fs.invoiced).replace(",", " ") }} ₽</td>
+                    <td class="text-end text-success fw-semibold text-nowrap">{{ "{:,.0f}".format(fs.paid).replace(",", " ") }} ₽</td>
+                    <td class="text-end text-primary text-nowrap">{{ "{:,.0f}".format(fs.receivable).replace(",", " ") }} ₽</td>
+                    <td class="text-end text-danger text-nowrap">{{ "{:,.0f}".format(fs.expenses).replace(",", " ") }} ₽</td>
+                    <td class="text-end text-muted text-nowrap">{{ "{:,.0f}".format(fs.labor_cost).replace(",", " ") }} ₽</td>
+                    <td class="text-end text-nowrap">
+                        <span class="fw-bold {% if fs.net_margin >= 0 %}text-success{% else %}text-danger{% endif %}">
+                            {{ "{:,.0f}".format(fs.net_margin).replace(",", " ") }} ₽
+                        </span>
+                        <div class="text-muted" style="font-size: 0.7rem;">{{ fs.margin_pct }}%</div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Проекты не найдены</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Нижний ряд: Неоплаченные счета и Ближайшие этапы -->
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="crm-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-exclamation-circle text-warning me-1"></i> Счета в ожидании оплаты</h6>
+                <a href="{{ url_for('finance_invoices') }}" class="small text-decoration-none">Все счета →</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Счёт</th>
+                            <th>Заказчик</th>
+                            <th>Срок</th>
+                            <th class="text-end">Остаток</th>
+                            <th>Статус</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for inv in open_invoices %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('finance_invoices') }}" class="fw-semibold text-dark text-decoration-none">{{ inv.number }}</a>
+                                <div class="text-muted text-truncate" style="max-width: 190px; font-size: 0.72rem;">{{ inv.title }}</div>
+                            </td>
+                            <td class="text-truncate" style="max-width: 150px;">{{ inv.client.name }}</td>
+                            <td class="{% if inv.is_overdue %}text-danger fw-bold{% endif %} text-nowrap">{{ inv.due_date.strftime('%d.%m.%Y') }}</td>
+                            <td class="text-end fw-semibold text-nowrap">{{ "{:,.0f}".format(inv.remaining_amount).replace(",", " ") }} ₽</td>
+                            <td><span class="badge bg-{{ inv.status_badge }}">{{ inv.status_label }}</span></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="5" class="text-center text-muted py-3">Все выставленные счета оплачены</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="crm-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-calendar-check text-primary me-1"></i> График плановых поступлений по этапам</h6>
+                <a href="{{ url_for('finance_transactions', tab='stages') }}" class="small text-decoration-none">Все этапы →</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Этап</th>
+                            <th>Проект</th>
+                            <th>План. дата</th>
+                            <th class="text-end">Сумма</th>
+                            <th>Статус</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for st in upcoming_stages %}
+                        <tr>
+                            <td>
+                                <span class="badge bg-light text-dark border me-1">{{ st.stage_code }}</span>
+                                <span class="fw-semibold">{{ st.title }}</span>
+                            </td>
+                            <td>{% if st.project %}{{ st.project.code }}{% else %}—{% endif %}</td>
+                            <td class="text-nowrap">{{ st.planned_date.strftime('%d.%m.%Y') }}</td>
+                            <td class="text-end fw-semibold text-nowrap">{{ "{:,.0f}".format(st.planned_amount).replace(",", " ") }} ₽</td>
+                            <td><span class="badge bg-{{ st.status_badge }}">{{ st.status_label }}</span></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="5" class="text-center text-muted py-3">Неоплаченных этапов нет</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+const cfCtx = document.getElementById("cashflowChart");
+let cashflowChart = null;
+if (cfCtx) {
+    cashflowChart = new Chart(cfCtx, {
+        type: "bar",
+        data: {
+            labels: {{ monthly_labels | tojson }},
+            datasets: [
+                {
+                    label: "Поступления (факт)",
+                    data: {{ monthly_income | tojson }},
+                    backgroundColor: "rgba(22, 163, 74, 0.85)",
+                    borderRadius: 5,
+                },
+                {
+                    label: "Расходы (факт)",
+                    data: {{ monthly_expense | tojson }},
+                    backgroundColor: "rgba(220, 38, 38, 0.8)",
+                    borderRadius: 5,
+                },
+                {
+                    label: "План поступлений",
+                    data: {{ monthly_planned | tojson }},
+                    type: "line",
+                    borderColor: "#2563eb",
+                    backgroundColor: "rgba(37, 99, 235, 0.12)",
+                    tension: 0.3,
+                    fill: true,
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true } },
+            plugins: { legend: { position: "bottom" } }
+        }
+    });
+}
+
+const peCtx = document.getElementById("projectEconChart");
+if (peCtx) {
+    const projLabels = [
+        {% for r in project_economics[:6] %}{{ r.project.code | tojson }}{% if not loop.last %}, {% endif %}{% endfor %}
+    ];
+    const projBudgets = [
+        {% for r in project_economics[:6] %}{{ r.summary.budget }}{% if not loop.last %}, {% endif %}{% endfor %}
+    ];
+    const projPaid = [
+        {% for r in project_economics[:6] %}{{ r.summary.paid }}{% if not loop.last %}, {% endif %}{% endfor %}
+    ];
+    const projExpenses = [
+        {% for r in project_economics[:6] %}{{ r.summary.expenses }}{% if not loop.last %}, {% endif %}{% endfor %}
+    ];
+    new Chart(peCtx, {
+        type: "bar",
+        data: {
+            labels: projLabels,
+            datasets: [
+                { label: "Бюджет", data: projBudgets, backgroundColor: "#cbd5e1", borderRadius: 4 },
+                { label: "Оплачено", data: projPaid, backgroundColor: "#16a34a", borderRadius: 4 },
+                { label: "Расходы", data: projExpenses, backgroundColor: "#ef4444", borderRadius: 4 }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true } },
+            plugins: { legend: { position: "bottom" } }
+        }
+    });
+}
+
+window.onLiveFinanceEvent = function() {
+    if (!document.querySelector(".modal.show")) {
+        window.location.reload();
+    }
+};
+</script>
+{% endblock %}

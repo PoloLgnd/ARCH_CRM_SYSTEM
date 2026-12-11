@@ -129,6 +129,10 @@
                         <input type="text" name="position" class="form-control" value="{{ u.position }}">
                     </div>
                 </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Расчётная ставка часа (₽/ч, для себестоимости проектов)</label>
+                    <input type="number" name="hourly_rate" class="form-control" value="{{ (u.hourly_rate or 2500)|int }}" min="0" step="100">
+                </div>
                 <div>
                     <label class="form-label small fw-semibold">Сброс пароля (оставьте пустым, если не меняете)</label>
                     <input type="password" name="new_password" class="form-control" placeholder="Новый пароль">

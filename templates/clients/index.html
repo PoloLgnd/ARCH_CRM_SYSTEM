@@ -118,7 +118,10 @@
                         <span class="badge bg-light text-dark border">Сделок: {{ c.deals.count() }}</span>
                         <span class="badge bg-light text-primary border">Проектов: {{ c.projects.count() }}</span>
                     </td>
-                    <td><span class="badge bg-{{ c.status_badge }}">{{ c.status_label }}</span></td>
+                    <td>
+                        <span class="badge bg-{{ c.status_badge }} d-block mb-1">{{ c.status_label }}</span>
+                        <span class="badge bg-{{ c.sync_badge }}" style="font-size: 0.66rem;">{{ c.sync_label }}</span>
+                    </td>
                 </tr>
                 {% else %}
                 <tr><td colspan="7" class="text-center text-muted py-4">Заказчики по заданному фильтру не найдены.</td></tr>
@@ -151,15 +154,19 @@
                     </div>
                 </div>
                 <div class="row g-2 mb-2">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label small fw-semibold">ИНН</label>
                         <input type="text" name="inn" class="form-control" placeholder="7700000000">
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold">КПП</label>
+                        <input type="text" name="kpp" class="form-control" placeholder="770001001">
+                    </div>
+                    <div class="col-md-3">
                         <label class="form-label small fw-semibold">Контактное лицо</label>
                         <input type="text" name="contact_person" class="form-control" placeholder="ФИО представителя">
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label small fw-semibold">Телефон</label>
                         <input type="text" name="phone" class="form-control" placeholder="+7 (999) 000-00-00">
                     </div>

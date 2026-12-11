@@ -36,12 +36,21 @@ from models import (
     CalendarEvent,
     Client,
     Deal,
+    Contract,
+    PaymentStage,
+    FinanceInvoice,
+    FinanceTransaction,
+    FinanceAct,
+    Integration1CConfig,
+    Integration1CLog,
+    Mock1CObject,
     ActivityEvent,
     emit_live_event,
     has_dependency_cycle,
     cascade_task_dates,
 )
-from seed import seed_database
+from seed import seed_database, seed_finance_demo_data
+from finance_routes import register_finance_routes
 
 
 @_sa_event.listens_for(_SAEngine, "connect")
@@ -506,6 +515,20 @@ def create_app():
             .all()
         )
 
+        fin_income = sum(
+            float(t.amount or 0.0)
+            for t in FinanceTransaction.query.filter_by(tx_type="income", status="confirmed").all()
+        )
+        fin_expenses = sum(
+            float(t.amount or 0.0)
+            for t in FinanceTransaction.query.filter_by(tx_type="expense", status="confirmed").all()
+        )
+        fin_open_invoices = FinanceInvoice.query.filter(
+            FinanceInvoice.status.in_(["issued", "partial", "overdue"])
+        ).all()
+        fin_receivables = sum(i.remaining_amount for i in fin_open_invoices)
+        fin_overdue_count = sum(1 for i in fin_open_invoices if i.is_overdue)
+
         return {
             "today": today,
             "scope": scope,
@@ -515,6 +538,11 @@ def create_app():
             "pipeline_amount": pipeline_amount,
             "won_deals_amount": won_deals_amount,
             "recent_deals": recent_deals,
+            "fin_income": fin_income,
+            "fin_expenses": fin_expenses,
+            "fin_receivables": fin_receivables,
+            "fin_overdue_count": fin_overdue_count,
+            "fin_net_margin": fin_income - fin_expenses,
             "new_count": new_count,
             "in_progress_count": in_progress_count,
             "review_count": review_count,
@@ -1761,6 +1789,10 @@ def create_app():
                 users.append(t.assignee)
         projects = Project.query.order_by(Project.code.asc(), Project.title.asc()).all()
         clients = Client.query.order_by(Client.name.asc()).all()
+        project_invoices = project.invoices.order_by(FinanceInvoice.issue_date.desc()).all()
+        project_transactions = project.transactions.order_by(FinanceTransaction.tx_date.desc()).all()
+        project_stages = project.payment_stages.order_by(PaymentStage.planned_date.asc()).all()
+        project_contracts = project.contracts.order_by(Contract.contract_date.desc()).all()
         return render_template(
             "projects/detail.html",
             project=project,
@@ -1768,6 +1800,10 @@ def create_app():
             users=users,
             projects=projects,
             clients=clients,
+            project_invoices=project_invoices,
+            project_transactions=project_transactions,
+            project_stages=project_stages,
+            project_contracts=project_contracts,
             today=date.today(),
         )
 
@@ -2065,6 +2101,14 @@ def create_app():
             name=name,
             client_type=request.form.get("client_type", "company"),
             inn=request.form.get("inn", "").strip(),
+            kpp=request.form.get("kpp", "").strip(),
+            ogrn=request.form.get("ogrn", "").strip(),
+            legal_address=request.form.get("legal_address", "").strip(),
+            bank_name=request.form.get("bank_name", "").strip(),
+            bik=request.form.get("bik", "").strip(),
+            bank_account=request.form.get("bank_account", "").strip(),
+            corr_account=request.form.get("corr_account", "").strip(),
+            tax_mode=request.form.get("tax_mode", "Без НДС (УСН)").strip(),
             contact_person=request.form.get("contact_person", "").strip(),
             phone=request.form.get("phone", "").strip(),
             email=request.form.get("email", "").strip(),
@@ -2073,6 +2117,7 @@ def create_app():
             status=request.form.get("status", "active"),
             notes=request.form.get("notes", "").strip(),
             manager_id=manager_id,
+            sync_status="pending",
         )
         db.session.add(client)
         db.session.flush()
@@ -2095,12 +2140,16 @@ def create_app():
         client = db.get_or_404(Client, client_id)
         deals = client.deals.order_by(Deal.created_at.desc()).all()
         projects = client.projects.order_by(Project.created_at.desc()).all()
+        invoices = client.invoices.order_by(FinanceInvoice.issue_date.desc()).all()
+        contracts = client.contracts.order_by(Contract.contract_date.desc()).all()
         users = User.query.filter_by(is_active_user=True).order_by(User.full_name).all()
         return render_template(
             "clients/detail.html",
             client=client,
             deals=deals,
             projects=projects,
+            invoices=invoices,
+            contracts=contracts,
             users=users,
             today=date.today(),
         )
@@ -2114,6 +2163,22 @@ def create_app():
             client.name = name
         client.client_type = request.form.get("client_type", client.client_type)
         client.inn = request.form.get("inn", "").strip()
+        if "kpp" in request.form:
+            client.kpp = request.form.get("kpp", "").strip()
+        if "ogrn" in request.form:
+            client.ogrn = request.form.get("ogrn", "").strip()
+        if "legal_address" in request.form:
+            client.legal_address = request.form.get("legal_address", "").strip()
+        if "bank_name" in request.form:
+            client.bank_name = request.form.get("bank_name", "").strip()
+        if "bik" in request.form:
+            client.bik = request.form.get("bik", "").strip()
+        if "bank_account" in request.form:
+            client.bank_account = request.form.get("bank_account", "").strip()
+        if "corr_account" in request.form:
+            client.corr_account = request.form.get("corr_account", "").strip()
+        if "tax_mode" in request.form:
+            client.tax_mode = request.form.get("tax_mode", client.tax_mode).strip()
         client.contact_person = request.form.get("contact_person", "").strip()
         client.phone = request.form.get("phone", "").strip()
         client.email = request.form.get("email", "").strip()
@@ -2124,6 +2189,8 @@ def create_app():
         manager_id = request.form.get("manager_id", type=int)
         if manager_id:
             client.manager_id = manager_id
+        if client.sync_status == "synced":
+            client.sync_status = "pending"
 
         for p in client.projects.all():
             p.client_name = client.name
@@ -2315,6 +2382,8 @@ def create_app():
         clients = Client.query.order_by(Client.name.asc()).all()
         users = User.query.filter_by(is_active_user=True).order_by(User.full_name).all()
         projects = Project.query.order_by(Project.code.asc()).all()
+        deal_contracts = deal.contracts.order_by(Contract.contract_date.desc()).all()
+        deal_invoices = deal.invoices.order_by(FinanceInvoice.issue_date.desc()).all()
         return render_template(
             "deals/detail.html",
             deal=deal,
@@ -2322,6 +2391,8 @@ def create_app():
             clients=clients,
             users=users,
             projects=projects,
+            deal_contracts=deal_contracts,
+            deal_invoices=deal_invoices,
             today=date.today(),
         )
 
@@ -2477,6 +2548,16 @@ def create_app():
         if deal.client and deal.client.status == "potential":
             deal.client.status = "active"
 
+        for ct in deal.contracts.all():
+            if not ct.project_id:
+                ct.project_id = project.id
+        for inv in deal.invoices.all():
+            if not inv.project_id:
+                inv.project_id = project.id
+        for st in deal.payment_stages.all():
+            if not st.project_id:
+                st.project_id = project.id
+
         emit_live_event(
             "deal_converted",
             "deal",
@@ -2582,6 +2663,11 @@ def create_app():
         user.role = new_role
         user.department = request.form.get("department", user.department).strip()
         user.position = request.form.get("position", user.position).strip()
+        if "hourly_rate" in request.form:
+            try:
+                user.hourly_rate = max(0.0, float(request.form.get("hourly_rate") or 2500.0))
+            except ValueError:
+                pass
 
         new_password = request.form.get("new_password", "").strip()
         if new_password:
@@ -2605,18 +2691,46 @@ def create_app():
         flash(f"Аккаунт {user.full_name} {state}.", "info")
         return redirect(url_for("admin_users"))
 
+    register_finance_routes(app, manager_required, safe_redirect_target)
+
     with app.app_context():
+        schema_upgrades = {
+            "projects": [("client_id", "INTEGER")],
+            "users": [("hourly_rate", "FLOAT DEFAULT 2500.0")],
+            "clients": [
+                ("kpp", "VARCHAR(20) DEFAULT ''"),
+                ("ogrn", "VARCHAR(20) DEFAULT ''"),
+                ("legal_address", "VARCHAR(250) DEFAULT ''"),
+                ("bank_name", "VARCHAR(160) DEFAULT ''"),
+                ("bik", "VARCHAR(20) DEFAULT ''"),
+                ("bank_account", "VARCHAR(30) DEFAULT ''"),
+                ("corr_account", "VARCHAR(30) DEFAULT ''"),
+                ("tax_mode", "VARCHAR(40) DEFAULT 'Без НДС (УСН)'"),
+                ("external_1c_guid", "VARCHAR(64)"),
+                ("external_1c_code", "VARCHAR(40) DEFAULT ''"),
+                ("sync_status", "VARCHAR(20) DEFAULT 'local'"),
+                ("last_synced_at", "DATETIME"),
+                ("updated_at", "DATETIME"),
+            ],
+        }
         try:
             insp = _sa_inspect(db.engine)
-            if "projects" in insp.get_table_names():
-                proj_cols = {col["name"] for col in insp.get_columns("projects")}
-                if "client_id" not in proj_cols:
-                    db.session.execute(_sa_text("ALTER TABLE projects ADD COLUMN client_id INTEGER"))
-                    db.session.commit()
+            existing_tables = set(insp.get_table_names())
+            for tbl_name, cols_spec in schema_upgrades.items():
+                if tbl_name not in existing_tables:
+                    continue
+                existing_cols = {col["name"] for col in insp.get_columns(tbl_name)}
+                for col_name, col_ddl in cols_spec:
+                    if col_name not in existing_cols:
+                        db.session.execute(
+                            _sa_text(f"ALTER TABLE {tbl_name} ADD COLUMN {col_name} {col_ddl}")
+                        )
+            db.session.commit()
         except Exception:
             db.session.rollback()
         db.create_all()
         seed_database()
+        seed_finance_demo_data()
 
     # ==================== LIVE SYNC, PRESENCE & ACTIVITY FEED ====================
 
