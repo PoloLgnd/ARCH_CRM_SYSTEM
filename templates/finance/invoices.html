@@ -247,51 +247,6 @@
                         </form>
                     </td>
                 </tr>
-
-                <!-- Модальное окно оплаты счёта -->
-                {% if inv.status not in ('paid', 'cancelled') %}
-                <div class="modal fade" id="payInvoiceModal{{ inv.id }}" tabindex="-1">
-                    <div class="modal-dialog">
-                        <form method="POST" action="{{ url_for('invoice_register_payment', invoice_id=inv.id) }}" class="modal-content">
-                            <div class="modal-header">
-                                <h6 class="modal-title fw-bold">Оплата по счёту {{ inv.number }}</h6>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                            </div>
-                            <div class="modal-body">
-                                <div class="small text-muted mb-2">{{ inv.client.name }} · {{ inv.title }}</div>
-                                <div class="row g-2 mb-2">
-                                    <div class="col-6">
-                                        <label class="form-label small fw-semibold">Сумма оплаты (₽) *</label>
-                                        <input type="number" step="0.01" name="amount" class="form-control" value="{{ inv.remaining_amount }}" required>
-                                    </div>
-                                    <div class="col-6">
-                                        <label class="form-label small fw-semibold">Дата поступления</label>
-                                        <input type="date" name="tx_date" class="form-control" value="{{ today.isoformat() }}">
-                                    </div>
-                                </div>
-                                <div class="row g-2">
-                                    <div class="col-6">
-                                        <label class="form-label small fw-semibold">Номер платёжки</label>
-                                        <input type="text" name="tx_number" class="form-control" placeholder="ПП-501">
-                                    </div>
-                                    <div class="col-6">
-                                        <label class="form-label small fw-semibold">Способ оплаты</label>
-                                        <select name="payment_method" class="form-select">
-                                            <option value="bank">Расчётный счёт</option>
-                                            <option value="cash">Касса</option>
-                                            <option value="card">Карта</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
-                                <button type="submit" class="btn btn-success btn-sm">Провести оплату</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-                {% endif %}
                 {% else %}
                 <tr><td colspan="9" class="text-center text-muted py-4">Счетов по заданному фильтру нет</td></tr>
                 {% endfor %}
@@ -299,15 +254,62 @@
         </table>
     </div>
 </div>
+
+<!-- Модальные окна оплаты счёта (вне таблицы и контейнера с overflow-hidden) -->
+{% for inv in invoices %}
+{% if inv.status not in ('paid', 'cancelled') %}
+<div class="modal fade" id="payInvoiceModal{{ inv.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('invoice_register_payment', invoice_id=inv.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Оплата по счёту {{ inv.number }}</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <div class="small text-muted mb-2">{{ inv.client.name }} · {{ inv.title }}</div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Сумма оплаты (₽) *</label>
+                        <input type="number" step="0.01" min="0.01" name="amount" class="form-control" value="{{ inv.remaining_amount }}" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Дата поступления</label>
+                        <input type="date" name="tx_date" class="form-control" value="{{ today.isoformat() }}">
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Номер платёжки</label>
+                        <input type="text" name="tx_number" class="form-control" placeholder="ПП-501">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Способ оплаты</label>
+                        <select name="payment_method" class="form-select">
+                            <option value="bank">Расчётный счёт</option>
+                            <option value="cash">Касса</option>
+                            <option value="card">Карта</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-success btn-sm">Провести оплату</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endfor %}
 {% endif %}
 
 <!-- Модальное окно создания счёта -->
-<div class="modal fade" id="createInvoiceModal" tabindex="-1">
+<div class="modal fade" id="createInvoiceModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <form method="POST" action="{{ url_for('invoice_create') }}" class="modal-content">
             <div class="modal-header">
                 <h6 class="modal-title fw-bold">Выставить новый счёт на оплату</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body">
                 <div class="row g-2 mb-2">
@@ -400,12 +402,12 @@
 </div>
 
 <!-- Модальное окно создания договора -->
-<div class="modal fade" id="createContractModal" tabindex="-1">
+<div class="modal fade" id="createContractModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <form method="POST" action="{{ url_for('contract_create') }}" class="modal-content">
             <div class="modal-header">
                 <h6 class="modal-title fw-bold">Новый договор с заказчиком</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body">
                 <div class="row g-2 mb-2">
@@ -477,12 +479,12 @@
 </div>
 
 <!-- Модальное окно создания акта -->
-<div class="modal fade" id="createActModal" tabindex="-1">
+<div class="modal fade" id="createActModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <form method="POST" action="{{ url_for('act_create') }}" class="modal-content">
             <div class="modal-header">
                 <h6 class="modal-title fw-bold">Новый акт выполненных работ (КС-2 / УПД)</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body">
                 <div class="row g-2 mb-2">
