@@ -1435,5 +1435,13 @@
         }
     });
 
+    window.addEventListener("pagehide", () => {
+        if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+        }
+        stopPollingFallback();
+    });
+
     connectSSE();
 })();

@@ -119,10 +119,10 @@
     </div>
 </div>
 {% else %}
-<!-- Компактная резиновая сетка на 100% ширины без горизонтального скролла -->
-<div class="d-flex gap-2 align-items-stretch w-100">
+<!-- Адаптивная канбан-доска сделок с горизонтальным scroll-snap на мобильных и fallback-переключением этапов -->
+<div class="deals-kanban-board">
     {% for st_key, st_label, st_color, st_prob in deal_stages %}
-    <div style="flex: 1 1 0; min-width: 0;">
+    <div class="deals-kanban-col-wrap">
         <div class="kanban-column h-100 p-2" data-deal-stage="{{ st_key }}">
             <div class="mb-2 pb-1 border-bottom">
                 <div class="d-flex align-items-center justify-content-between gap-1">
@@ -135,7 +135,7 @@
                 </div>
             </div>
 
-            <div class="d-flex flex-column gap-2 js-deal-stage-list" data-stage="{{ st_key }}" style="min-height: 120px;">
+            <div class="d-flex flex-column gap-2 js-deal-stage-list kanban-dropzone" data-stage="{{ st_key }}" style="min-height: 120px;">
                 {% for d in deals_by_stage[st_key] %}
                 <div class="kanban-card p-2" draggable="true" data-deal-id="{{ d.id }}">
                     <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
@@ -146,8 +146,8 @@
                     </div>
 
                     <a href="{{ url_for('deal_detail', deal_id=d.id) }}"
-                       class="fw-bold text-dark text-decoration-none d-block mb-1 lh-sm"
-                       style="font-size: 0.78rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"
+                       class="fw-bold text-dark text-decoration-none mb-1 lh-sm deals-title-clamp"
+                       style="font-size: 0.78rem;"
                        title="{{ d.title }}">
                         {{ d.title }}
                     </a>
@@ -163,6 +163,17 @@
                         {% else %}
                         <span class="text-muted flex-shrink-0">до {{ d.expected_close_date.strftime('%d.%m') }}</span>
                         {% endif %}
+                    </div>
+
+                    <div class="mt-2 pt-1 border-top">
+                        <select class="form-select form-select-sm py-0 px-2 js-deal-stage-select"
+                                data-deal-id="{{ d.id }}"
+                                aria-label="Этап сделки {{ d.code }}"
+                                style="font-size: 0.72rem; min-height: 26px;">
+                            {% for opt_key, opt_label, _, _ in deal_stages %}
+                            <option value="{{ opt_key }}" {% if d.stage == opt_key %}selected{% endif %}>{{ opt_label }}</option>
+                            {% endfor %}
+                        </select>
                     </div>
                 </div>
                 {% endfor %}
@@ -254,21 +265,79 @@
 <script>
 document.addEventListener("DOMContentLoaded", () => {
     let draggedDealId = null;
-    document.querySelectorAll("[data-deal-id]").forEach(card => {
-        card.addEventListener("dragstart", () => { draggedDealId = card.dataset.dealId; });
-    });
-    document.querySelectorAll(".js-deal-stage-list").forEach(col => {
-        col.addEventListener("dragover", e => e.preventDefault());
-        col.addEventListener("drop", async e => {
-            e.preventDefault();
-            if (!draggedDealId) return;
-            const stage = col.dataset.stage;
-            const resp = await fetch(`/api/deals/${draggedDealId}/stage`, {
+
+    async function moveDealToStage(dealId, stage, selectEl = null) {
+        if (!dealId || !stage) return;
+        try {
+            const resp = await fetch(`/api/deals/${encodeURIComponent(dealId)}/stage`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
+                credentials: "same-origin",
                 body: JSON.stringify({ stage })
             });
-            if (resp.ok) window.location.reload();
+            if (resp.ok) {
+                window.location.reload();
+                return;
+            }
+            if (selectEl && selectEl.dataset.prevStage) {
+                selectEl.value = selectEl.dataset.prevStage;
+            }
+            if (typeof window.showCrmToast === "function") {
+                window.showCrmToast("Не удалось обновить этап сделки.", "danger");
+            }
+        } catch (_) {
+            if (selectEl && selectEl.dataset.prevStage) {
+                selectEl.value = selectEl.dataset.prevStage;
+            }
+            if (typeof window.showCrmToast === "function") {
+                window.showCrmToast("Ошибка сети при смене этапа сделки.", "danger");
+            }
+        }
+    }
+
+    document.querySelectorAll(".kanban-card[data-deal-id]").forEach(card => {
+        card.addEventListener("dragstart", (e) => {
+            draggedDealId = card.dataset.dealId;
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", draggedDealId);
+            }
+            card.classList.add("opacity-50");
+        });
+        card.addEventListener("dragend", () => {
+            card.classList.remove("opacity-50");
+            document.querySelectorAll(".js-deal-stage-list.drag-over").forEach(c => c.classList.remove("drag-over"));
+        });
+    });
+
+    document.querySelectorAll(".js-deal-stage-list").forEach(col => {
+        col.addEventListener("dragover", e => {
+            e.preventDefault();
+            col.classList.add("drag-over");
+        });
+        col.addEventListener("dragleave", () => {
+            col.classList.remove("drag-over");
+        });
+        col.addEventListener("drop", async e => {
+            e.preventDefault();
+            col.classList.remove("drag-over");
+            const fallbackId = e.dataTransfer ? e.dataTransfer.getData("text/plain") : "";
+            const dealId = draggedDealId || fallbackId;
+            draggedDealId = null;
+            if (!dealId) return;
+            await moveDealToStage(dealId, col.dataset.stage);
+        });
+    });
+
+    // Touch / мобильный / клавиатурный fallback для смены этапа сделки
+    document.querySelectorAll(".js-deal-stage-select").forEach(sel => {
+        sel.dataset.prevStage = sel.value;
+        sel.addEventListener("click", e => e.stopPropagation());
+        sel.addEventListener("change", async e => {
+            e.stopPropagation();
+            const newStage = sel.value;
+            if (newStage === sel.dataset.prevStage) return;
+            await moveDealToStage(sel.dataset.dealId, newStage, sel);
         });
     });
 });

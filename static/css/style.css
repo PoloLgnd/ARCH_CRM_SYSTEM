@@ -13,18 +13,27 @@
     box-sizing: border-box;
 }
 
+html,
 body {
     margin: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-x: clip;
+}
+
+body {
     background-color: var(--arch-bg);
     color: #1e293b;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
 }
 
-/* Основной контейнер: flex без наложений */
+/* Основной контейнер: flex без наложений (100dvh fallback для iOS Safari) */
 .app-shell {
     display: flex;
     min-height: 100vh;
+    min-height: 100dvh;
     width: 100%;
 }
 
@@ -39,7 +48,9 @@ body {
     position: sticky;
     top: 0;
     height: 100vh;
+    height: 100dvh;
     z-index: 1030;
+    -webkit-transition: -webkit-transform 0.25s ease;
     transition: transform 0.25s ease;
 }
 
@@ -66,12 +77,32 @@ body {
     justify-content: center;
     font-weight: 800;
     color: #fff;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
 }
 
 .sidebar-nav {
     flex: 1;
     padding: 1rem 0.75rem;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+.sidebar-nav::-webkit-scrollbar {
+    width: 6px;
+}
+
+.sidebar-nav::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.sidebar-nav::-webkit-scrollbar-thumb {
+    background-color: rgba(148, 163, 184, 0.45);
+    border-radius: 999px;
 }
 
 .sidebar-section-title {
@@ -129,16 +160,26 @@ body {
 }
 
 .app-topbar {
-    height: var(--topbar-height);
+    min-height: var(--topbar-height);
     background: #ffffff;
+    background: rgba(255, 255, 255, 0.94);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
     border-bottom: 1px solid var(--arch-border);
-    padding: 0 1.5rem;
+    padding: 0.5rem 1.5rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 0.75rem;
     position: sticky;
     top: 0;
     z-index: 1020;
+}
+
+@supports not ((backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px))) {
+    .app-topbar {
+        background: #ffffff;
+    }
 }
 
 .app-content {
@@ -202,7 +243,41 @@ body {
     grid-template-columns: repeat(4, minmax(260px, 1fr));
     gap: 1rem;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 transparent;
     padding-bottom: 0.5rem;
+}
+
+/* Канбан-доска воронки сделок (6 этапов) с адаптацией под планшеты и смартфоны */
+.deals-kanban-board {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.65rem;
+    width: 100%;
+    align-items: stretch;
+}
+
+.deals-kanban-col-wrap {
+    min-width: 0;
+    display: flex;
+}
+
+.kanban-column {
+    background: #eef2f6;
+    border: 1px solid #dbe3ee;
+    border-radius: 10px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.deals-title-clamp {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 
 .kanban-col {
@@ -221,6 +296,10 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
 }
 
 .kanban-dropzone {
@@ -259,7 +338,11 @@ body {
 /* Диаграмма Ганта */
 .gantt-wrapper {
     width: 100%;
+    max-width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 transparent;
     background: #fff;
     border-radius: 10px;
     border: 1px solid var(--arch-border);
@@ -282,18 +365,72 @@ body {
 }
 
 /* Адаптив для планшетов и мобильных */
+@media (max-width: 1199.98px) {
+    .deals-kanban-board {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
 @media (max-width: 991.98px) {
     .app-sidebar {
         position: fixed;
         left: 0;
         top: 0;
+        -webkit-transform: translateX(-100%);
         transform: translateX(-100%);
     }
     .app-sidebar.open {
+        -webkit-transform: translateX(0);
         transform: translateX(0);
     }
     .kanban-board {
         grid-template-columns: repeat(4, 280px);
+    }
+}
+
+@media (max-width: 767.98px) {
+    .app-topbar {
+        height: auto;
+        min-height: var(--topbar-height);
+        padding: 0.65rem 0.9rem;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+    .app-content {
+        padding: 0.85rem;
+    }
+    .kanban-board {
+        grid-template-columns: repeat(4, minmax(260px, 84vw));
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+    }
+    .kanban-col {
+        min-height: 380px;
+        scroll-snap-align: start;
+    }
+    .deals-kanban-board {
+        grid-template-columns: repeat(6, minmax(255px, 82vw));
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scroll-snap-type: x mandatory;
+        scrollbar-width: thin;
+        scrollbar-color: #94a3b8 transparent;
+        padding-bottom: 0.5rem;
+    }
+    .deals-kanban-col-wrap {
+        scroll-snap-align: start;
+    }
+    .tasks-search-box {
+        min-width: 0;
+        flex: 1 1 180px;
+        width: 100%;
+    }
+    .nav-pills {
+        flex-wrap: wrap;
+    }
+    .table-responsive {
+        -webkit-overflow-scrolling: touch;
+        max-width: 100%;
     }
 }
 
@@ -617,8 +754,14 @@ body {
 .sidebar-backdrop {
     display: none;
     position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     inset: 0;
     background: rgba(15, 23, 42, 0.45);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
     z-index: 1025;
 }
 
@@ -817,6 +960,7 @@ body {
 .inline-progress-range,
 .js-task-progress-range {
     -webkit-appearance: none;
+    -moz-appearance: none;
     appearance: none;
     background: transparent !important;
     cursor: pointer;
@@ -1262,6 +1406,9 @@ tr:hover .crm-avatar-select.is-inline .crm-avatar-select-trigger,
     border: 1px solid #cbd5e1;
     background: #f8fafc;
     color: #334155;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
     user-select: none;
 }
 
@@ -1409,4 +1556,33 @@ tr:hover .crm-avatar-select.is-inline .crm-avatar-select-trigger,
     min-height: 280px;
     max-height: 520px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+.table-responsive,
+.crm-avatar-select-list,
+.member-checklist {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+.table-responsive::-webkit-scrollbar,
+.kanban-board::-webkit-scrollbar,
+.deals-kanban-board::-webkit-scrollbar,
+.gantt-wrapper::-webkit-scrollbar,
+.task-workspace-chat-list::-webkit-scrollbar {
+    height: 7px;
+    width: 7px;
+}
+
+.table-responsive::-webkit-scrollbar-thumb,
+.kanban-board::-webkit-scrollbar-thumb,
+.deals-kanban-board::-webkit-scrollbar-thumb,
+.gantt-wrapper::-webkit-scrollbar-thumb,
+.task-workspace-chat-list::-webkit-scrollbar-thumb {
+    background-color: #94a3b8;
+    border-radius: 999px;
 }

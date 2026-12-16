@@ -1,5 +1,5 @@
 document.addEventListener("DOMContentLoaded", () => {
-    // 1. Мобильное меню сайдбара + закрытие по клику на затемнение
+    // 1. Мобильное меню сайдбара + закрытие по клику на затемнение / ссылку / Escape
     const toggleBtn = document.getElementById("sidebarToggle");
     const sidebar = document.getElementById("appSidebar");
     const backdrop = document.getElementById("sidebarBackdrop");
@@ -15,6 +15,14 @@ document.addEventListener("DOMContentLoaded", () => {
         if (backdrop) {
             backdrop.addEventListener("click", closeSidebar);
         }
+        sidebar.querySelectorAll(".sidebar-link").forEach((link) => {
+            link.addEventListener("click", closeSidebar);
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && sidebar.classList.contains("open")) {
+                closeSidebar();
+            }
+        });
     }
 
     // 2. Всплывающие уведомления (Toast) для мгновенной обратной связи
@@ -287,61 +295,88 @@ document.addEventListener("DOMContentLoaded", () => {
             zone.classList.remove("drag-over");
             if (!draggedCard) return;
 
-            const cardRef = draggedCard;
-            const taskId = cardRef.dataset.taskId;
-            const newStatus = zone.dataset.status;
-            zone.appendChild(cardRef);
-            refreshKanbanCounters();
-
-            try {
-                const resp = await fetch(`/api/tasks/${taskId}/status`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ status: newStatus }),
-                });
-                if (resp.ok) {
-                    const data = await resp.json();
-                    const progBar = cardRef.querySelector(".progress-bar");
-                    const progLabel = cardRef.querySelector(".js-card-progress");
-                    if (progBar && typeof data.progress === "number") {
-                        progBar.style.width = data.progress + "%";
-                        progBar.classList.toggle("bg-success", data.status === "done");
-                    }
-                    if (progLabel && typeof data.progress === "number") {
-                        progLabel.textContent = data.progress + "%";
-                    }
-
-                    // Синхронизируем открытое единое окно задачи, если оно открыто для этой задачи
-                    if (typeof window.syncActiveTaskModal === "function") {
-                        window.syncActiveTaskModal({
-                            id: Number(taskId),
-                            status: data.status,
-                            status_label: data.status_label,
-                            status_badge: data.status_badge,
-                            progress: data.progress,
-                            is_blocked: data.is_blocked,
-                        });
-                    }
-
-                    refreshKanbanCounters();
-                    if (data.is_blocked && data.status === "done") {
-                        window.showCrmToast(
-                            `Задача #${taskId} завершена, но у неё есть незавершённая предшествующая задача.`,
-                            "warning"
-                        );
-                    } else {
-                        window.showCrmToast(
-                            `Задача #${taskId}: ${data.status_label} (${data.progress}%)`,
-                            "success"
-                        );
-                    }
-                }
-            } catch (err) {
-                console.error("Ошибка обновления статуса задачи:", err);
-                window.showCrmToast("Не удалось обновить статус задачи.", "danger");
-            }
+            await moveKanbanTaskCard(draggedCard, zone.dataset.status);
         });
     });
+
+    async function moveKanbanTaskCard(cardRef, newStatus, selectEl = null) {
+        if (!cardRef || !newStatus) return;
+        const taskId = cardRef.dataset.taskId;
+        const targetZone = document.querySelector(`.kanban-dropzone[data-status="${newStatus}"]`);
+        if (targetZone) {
+            targetZone.appendChild(cardRef);
+        }
+        refreshKanbanCounters();
+
+        try {
+            const resp = await fetch(`/api/tasks/${taskId}/status`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "same-origin",
+                body: JSON.stringify({ status: newStatus }),
+            });
+            if (resp.ok) {
+                const data = await resp.json();
+                const progBar = cardRef.querySelector(".progress-bar");
+                const progLabel = cardRef.querySelector(".js-card-progress");
+                const cardSelect = cardRef.querySelector(".js-kanban-status-select");
+                if (progBar && typeof data.progress === "number") {
+                    progBar.style.width = data.progress + "%";
+                    progBar.classList.toggle("bg-success", data.status === "done");
+                }
+                if (progLabel && typeof data.progress === "number") {
+                    progLabel.textContent = data.progress + "%";
+                }
+                if (cardSelect && data.status) {
+                    cardSelect.value = data.status;
+                    cardSelect.dataset.prevStatus = data.status;
+                }
+
+                // Синхронизируем открытое единое окно задачи, если оно открыто для этой задачи
+                if (typeof window.syncActiveTaskModal === "function") {
+                    window.syncActiveTaskModal({
+                        id: Number(taskId),
+                        status: data.status,
+                        status_label: data.status_label,
+                        status_badge: data.status_badge,
+                        progress: data.progress,
+                        is_blocked: data.is_blocked,
+                    });
+                }
+
+                refreshKanbanCounters();
+                if (data.is_blocked && data.status === "done") {
+                    window.showCrmToast(
+                        `Задача #${taskId} завершена, но у неё есть незавершённая предшествующая задача.`,
+                        "warning"
+                    );
+                } else {
+                    window.showCrmToast(
+                        `Задача #${taskId}: ${data.status_label} (${data.progress}%)`,
+                        "success"
+                    );
+                }
+            } else if (selectEl && selectEl.dataset.prevStatus) {
+                selectEl.value = selectEl.dataset.prevStatus;
+            }
+        } catch (err) {
+            if (selectEl && selectEl.dataset.prevStatus) {
+                selectEl.value = selectEl.dataset.prevStatus;
+            }
+            console.error("Ошибка обновления статуса задачи:", err);
+            window.showCrmToast("Не удалось обновить статус задачи.", "danger");
+        }
+    }
+
+    if (kanbanBoard) {
+        kanbanBoard.addEventListener("change", (e) => {
+            const sel = e.target.closest(".js-kanban-status-select");
+            if (!sel) return;
+            const card = sel.closest(".kanban-card");
+            if (!card) return;
+            moveKanbanTaskCard(card, sel.value, sel);
+        });
+    }
 
     // 8. Синхронизация единого окна задачи (если оно открыто) и таблицы
     function syncHiddenTaskModal(taskData) {
@@ -1066,6 +1101,17 @@ document.addEventListener("DOMContentLoaded", () => {
                     <span class="js-kanban-hours"><i class="bi bi-clock"></i> ${Math.round(Number(t.estimated_hours || 0))}ч</span>
                 </div>
             </div>
+            <div class="mt-2 pt-1 border-top d-md-none">
+                <select class="form-select form-select-sm py-0 px-2 js-kanban-status-select"
+                        data-task-id="${t.id}"
+                        aria-label="Статус задачи #${t.id}"
+                        style="font-size: 0.72rem; min-height: 26px;">
+                    <option value="new" ${t.status === "new" ? "selected" : ""}>Новая</option>
+                    <option value="in_progress" ${t.status === "in_progress" ? "selected" : ""}>В работе</option>
+                    <option value="review" ${t.status === "review" ? "selected" : ""}>На проверке</option>
+                    <option value="done" ${t.status === "done" ? "selected" : ""}>Завершена</option>
+                </select>
+            </div>
         `;
 
         card.addEventListener("dragstart", () => {
@@ -1161,6 +1207,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const assigneeTextEl = card.querySelector(".js-kanban-assignee") || (avatarEl ? avatarEl.nextElementSibling : null);
         if (assigneeTextEl && t.assignee_name) {
             assigneeTextEl.textContent = t.assignee_name.split(" ")[0];
+        }
+
+        const mobileStatusSel = card.querySelector(".js-kanban-status-select");
+        if (mobileStatusSel && t.status) {
+            mobileStatusSel.value = t.status;
+            mobileStatusSel.dataset.prevStatus = t.status;
         }
 
         window.syncTaskCollabCounters(t);

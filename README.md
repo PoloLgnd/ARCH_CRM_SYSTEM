@@ -47,3 +47,28 @@ python app.py
 | **Администратор** | `admin` | `admin123` |
 | **Руководитель (ГАП)** | `manager` | `manager123` |
 | **Сотрудник (Архитектор)** | `ivanov` | `user123` |
+
+---
+
+## Тестирование и кросс-браузерная совместимость
+
+В проекте реализованы модульные, интеграционные и кросс-браузерные E2E-автотесты (на базе `pytest` и `playwright` для движков **Chromium**, **Firefox** и **WebKit** в разрешениях `1920×1080`, `1366×768` и `390×844`).
+
+Подробный чек-лист тест-кейсов, матрица совместимости браузеров/ОС и реестр исправленных дефектов приведены в [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md).
+
+### Команды запуска тестов
+
+```bash
+# Установка зависимостей и браузерных движков Playwright (однократно):
+pip install -r requirements.txt
+playwright install chromium firefox webkit
+
+# Запуск всех тестов (включая кросс-браузерные E2E):
+pytest -v
+
+# Только кросс-браузерные тесты (Chromium, Firefox, WebKit):
+pytest tests/test_cross_browser.py -v
+
+# Тесты финансового блока и синхронизации 1С (через unittest):
+python -m unittest discover -s tests -p "test_finance*.py" -v
+```

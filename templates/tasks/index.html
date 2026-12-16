@@ -285,6 +285,17 @@
                         <span class="js-kanban-hours"><i class="bi bi-clock"></i> {{ t.estimated_hours|int }}ч</span>
                     </div>
                 </div>
+                <div class="mt-2 pt-1 border-top d-md-none">
+                    <select class="form-select form-select-sm py-0 px-2 js-kanban-status-select"
+                            data-task-id="{{ t.id }}"
+                            aria-label="Статус задачи #{{ t.id }}"
+                            style="font-size: 0.72rem; min-height: 26px;">
+                        <option value="new" {% if t.status == 'new' %}selected{% endif %}>Новая</option>
+                        <option value="in_progress" {% if t.status == 'in_progress' %}selected{% endif %}>В работе</option>
+                        <option value="review" {% if t.status == 'review' %}selected{% endif %}>На проверке</option>
+                        <option value="done" {% if t.status == 'done' %}selected{% endif %}>Завершена</option>
+                    </select>
+                </div>
             </div>
             {% endfor %}
         </div>
@@ -1665,7 +1676,12 @@ if (tasksData.length > 0) {
             `;
         },
         on_date_change: function(task, start, end) {
-            const fmt = (d) => d.toISOString().slice(0, 10);
+            const fmt = (d) => {
+                const y = d.getFullYear();
+                const m = String(d.getMonth() + 1).padStart(2, "0");
+                const day = String(d.getDate()).padStart(2, "0");
+                return `${y}-${m}-${day}`;
+            };
             const autoCascade = document.getElementById("autoCascadeCheck")?.checked ?? true;
             fetch(`/api/tasks/${task.id}/dates`, {
                 method: "POST",
