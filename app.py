@@ -466,76 +466,254 @@ def create_app():
 
         return render_template("auth/profile.html")
 
-    # ==================== DASHBOARD (ЗАДАЧИ: ДЭШБОРД) ====================
+    # ==================== DASHBOARD (ИНТЕРАКТИВНЫЙ АНАЛИТИЧЕСКИЙ ДАШБОРД) ====================
 
-    def build_dashboard_context(scope: str):
+    def _parse_dashboard_filters(args):
+        scope = args.get("scope", "all")
+        if scope not in ("all", "my"):
+            scope = "all"
+        period = args.get("period", "all")
+        if period not in ("all", "7d", "30d", "90d", "quarter", "year", "custom"):
+            period = "all"
+        project_id = args.get("project_id", type=int)
+        department = (args.get("department") or "").strip()
+        employee_id = args.get("employee_id", type=int)
+        date_from_str = (args.get("date_from") or "").strip()
+        date_to_str = (args.get("date_to") or "").strip()
+
         today = date.today()
-        base_query = Task.query
-        if scope == "my":
-            base_query = base_query.filter_by(assignee_id=current_user.id)
+        start_dt = None
+        end_dt = None
 
-        all_tasks = base_query.all()
+        if period == "7d":
+            start_dt = today - timedelta(days=7)
+            end_dt = today + timedelta(days=30)
+        elif period == "30d":
+            start_dt = today - timedelta(days=30)
+            end_dt = today + timedelta(days=60)
+        elif period == "90d":
+            start_dt = today - timedelta(days=90)
+            end_dt = today + timedelta(days=90)
+        elif period == "quarter":
+            q_month = ((today.month - 1) // 3) * 3 + 1
+            start_dt = date(today.year, q_month, 1)
+            end_dt = today + timedelta(days=90)
+        elif period == "year":
+            start_dt = date(today.year, 1, 1)
+            end_dt = date(today.year, 12, 31)
+        elif period == "custom":
+            if date_from_str:
+                try:
+                    start_dt = datetime.strptime(date_from_str, "%Y-%m-%d").date()
+                except ValueError:
+                    start_dt = None
+            if date_to_str:
+                try:
+                    end_dt = datetime.strptime(date_to_str, "%Y-%m-%d").date()
+                except ValueError:
+                    end_dt = None
+
+        return {
+            "scope": scope,
+            "period": period,
+            "project_id": project_id,
+            "department": department,
+            "employee_id": employee_id,
+            "date_from": date_from_str,
+            "date_to": date_to_str,
+            "start_dt": start_dt,
+            "end_dt": end_dt,
+        }
+
+    def build_dashboard_context(filters: dict):
+        today = date.today()
+        scope = filters["scope"]
+        project_id = filters["project_id"]
+        department = filters["department"]
+        employee_id = filters["employee_id"]
+        start_dt = filters["start_dt"]
+        end_dt = filters["end_dt"]
+
+        # Фильтр сотрудников (по отделу и конкретному исполнителю)
+        users_q = User.query.filter_by(is_active_user=True)
+        if department:
+            users_q = users_q.filter(User.department == department)
+        if employee_id:
+            users_q = users_q.filter(User.id == employee_id)
+        filtered_users = users_q.order_by(User.full_name).all()
+        filtered_user_ids = {u.id for u in filtered_users}
+
+        # Запрос задач с учётом всех фильтров
+        tasks_q = Task.query
+        if scope == "my":
+            tasks_q = tasks_q.filter(Task.assignee_id == current_user.id)
+        elif employee_id or department:
+            if filtered_user_ids:
+                tasks_q = tasks_q.filter(Task.assignee_id.in_(filtered_user_ids))
+            else:
+                tasks_q = tasks_q.filter(Task.id == -1)
+
+        if project_id:
+            tasks_q = tasks_q.filter(Task.project_id == project_id)
+        if start_dt:
+            tasks_q = tasks_q.filter(Task.due_date >= start_dt)
+        if end_dt:
+            tasks_q = tasks_q.filter(Task.due_date <= end_dt)
+
+        all_tasks = tasks_q.all()
         total_tasks = len(all_tasks)
         new_count = sum(1 for t in all_tasks if t.status == "new")
         in_progress_count = sum(1 for t in all_tasks if t.status == "in_progress")
         review_count = sum(1 for t in all_tasks if t.status == "review")
         done_count = sum(1 for t in all_tasks if t.status == "done")
         overdue_count = sum(1 for t in all_tasks if t.is_overdue)
+        avg_task_progress = round(sum(t.progress for t in all_tasks) / total_tasks) if total_tasks > 0 else 0
 
-        active_projects = Project.query.filter(Project.status.in_(["active", "planning"])).all()
-        upcoming_tasks = (
-            base_query.filter(Task.status != "done")
-            .order_by(Task.due_date.asc())
-            .limit(8)
-            .all()
-        )
+        # Загрузка команды по отфильтрованным задачам
+        tasks_by_user = {}
+        for t in all_tasks:
+            tasks_by_user.setdefault(t.assignee_id, []).append(t)
 
-        users = User.query.filter_by(is_active_user=True).order_by(User.full_name).all()
         workload_labels = []
         workload_active = []
         workload_done = []
-        for u in users:
-            u_tasks = u.assigned_tasks.all()
+        workload_overdue = []
+        for u in filtered_users:
+            u_tasks = tasks_by_user.get(u.id, [])
             if u_tasks:
                 short_name = " ".join(u.full_name.split()[:2])
                 workload_labels.append(short_name)
-                workload_active.append(sum(1 for t in u_tasks if t.status != "done"))
+                workload_active.append(sum(1 for t in u_tasks if t.status != "done" and not t.is_overdue))
+                workload_overdue.append(sum(1 for t in u_tasks if t.is_overdue))
                 workload_done.append(sum(1 for t in u_tasks if t.status == "done"))
 
+        # Динамика выполнения задач по месяцам (последние 6 месяцев)
+        month_names_ru = [
+            "Янв", "Фев", "Мар", "Апр", "Май", "Июн",
+            "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"
+        ]
+        month_keys = []
+        month_labels = []
+        cur_y, cur_m = today.year, today.month
+        for offset in range(5, -1, -1):
+            m = cur_m - offset
+            y = cur_y
+            while m <= 0:
+                m += 12
+                y -= 1
+            month_keys.append((y, m))
+            month_labels.append(f"{month_names_ru[m - 1]} {str(y)[2:]}")
+
+        monthly_planned = [0] * 6
+        monthly_completed = [0] * 6
+        for t in all_tasks:
+            ym = (t.due_date.year, t.due_date.month)
+            if ym in month_keys:
+                idx = month_keys.index(ym)
+                monthly_planned[idx] += 1
+                if t.status == "done":
+                    monthly_completed[idx] += 1
+
+        # Фильтрация проектов
+        projects_q = Project.query.filter(Project.status.in_(["active", "planning"]))
+        if project_id:
+            projects_q = projects_q.filter(Project.id == project_id)
+        active_projects = projects_q.all()
+
+        # Ближайшие дедлайны задач
+        upcoming_tasks = sorted(
+            [t for t in all_tasks if t.status != "done"],
+            key=lambda x: x.due_date
+        )[:8]
+
+        # Коммерческая воронка сделок с учётом фильтров
+        deals_q = Deal.query
+        if scope == "my":
+            deals_q = deals_q.filter(Deal.responsible_id == current_user.id)
+        elif employee_id or department:
+            if filtered_user_ids:
+                deals_q = deals_q.filter(Deal.responsible_id.in_(filtered_user_ids))
+            else:
+                deals_q = deals_q.filter(Deal.id == -1)
+        if project_id:
+            deals_q = deals_q.filter(Deal.project_id == project_id)
+        if start_dt:
+            deals_q = deals_q.filter(Deal.expected_close_date >= start_dt)
+        if end_dt:
+            deals_q = deals_q.filter(Deal.expected_close_date <= end_dt)
+
+        filtered_deals = deals_q.all()
+        open_deals = [d for d in filtered_deals if d.stage not in ("won", "lost")]
+        won_deals = [d for d in filtered_deals if d.stage == "won"]
+
         active_clients_count = Client.query.filter(Client.status != "archive").count()
-        open_deals = Deal.query.filter(Deal.stage.notin_(["won", "lost"])).all()
-        won_deals = Deal.query.filter_by(stage="won").all()
         active_deals_count = len(open_deals)
         pipeline_amount = sum((d.amount or 0.0) for d in open_deals)
+        weighted_pipeline_amount = sum(d.weighted_amount for d in open_deals)
         won_deals_amount = sum((d.amount or 0.0) for d in won_deals)
-        recent_deals = (
-            Deal.query.filter(Deal.stage.notin_(["won", "lost"]))
-            .order_by(Deal.expected_close_date.asc())
-            .limit(5)
-            .all()
-        )
 
-        fin_income = sum(
-            float(t.amount or 0.0)
-            for t in FinanceTransaction.query.filter_by(tx_type="income", status="confirmed").all()
-        )
-        fin_expenses = sum(
-            float(t.amount or 0.0)
-            for t in FinanceTransaction.query.filter_by(tx_type="expense", status="confirmed").all()
-        )
-        fin_open_invoices = FinanceInvoice.query.filter(
+        # Данные для графика воронки сделок (этапы -> количество и сумма в млн ₽)
+        stage_order = [
+            ("lead", "Новый лид"),
+            ("briefing", "Брифинг и ТЗ"),
+            ("proposal", "КП и расчёт"),
+            ("negotiation", "Согласование"),
+            ("won", "Договор подписан"),
+        ]
+        funnel_labels = [label for _, label in stage_order]
+        funnel_counts = [sum(1 for d in filtered_deals if d.stage == st) for st, _ in stage_order]
+        funnel_amounts_mln = [
+            round(sum((d.amount or 0.0) for d in filtered_deals if d.stage == st) / 1_000_000.0, 2)
+            for st, _ in stage_order
+        ]
+
+        # Бюджеты и прогресс проектов
+        project_budget_labels = [p.code for p in active_projects[:8]]
+        project_budgets_mln = [round((p.budget or 0.0) / 1_000_000.0, 2) for p in active_projects[:8]]
+        project_progress_vals = [p.progress for p in active_projects[:8]]
+
+        recent_deals = sorted(open_deals, key=lambda d: d.expected_close_date)[:5]
+
+        # Финансовые показатели бюро (с учётом выбранного проекта и периода)
+        tx_income_q = FinanceTransaction.query.filter_by(tx_type="income", status="confirmed")
+        tx_expense_q = FinanceTransaction.query.filter_by(tx_type="expense", status="confirmed")
+        inv_open_q = FinanceInvoice.query.filter(
             FinanceInvoice.status.in_(["issued", "partial", "overdue"])
-        ).all()
+        )
+        if project_id:
+            tx_income_q = tx_income_q.filter(FinanceTransaction.project_id == project_id)
+            tx_expense_q = tx_expense_q.filter(FinanceTransaction.project_id == project_id)
+            inv_open_q = inv_open_q.filter(FinanceInvoice.project_id == project_id)
+        if start_dt:
+            tx_income_q = tx_income_q.filter(FinanceTransaction.tx_date >= start_dt)
+            tx_expense_q = tx_expense_q.filter(FinanceTransaction.tx_date >= start_dt)
+            inv_open_q = inv_open_q.filter(FinanceInvoice.due_date >= start_dt)
+        if end_dt:
+            tx_income_q = tx_income_q.filter(FinanceTransaction.tx_date <= end_dt)
+            tx_expense_q = tx_expense_q.filter(FinanceTransaction.tx_date <= end_dt)
+            inv_open_q = inv_open_q.filter(FinanceInvoice.due_date <= end_dt)
+
+        fin_income = sum(float(t.amount or 0.0) for t in tx_income_q.all())
+        fin_expenses = sum(float(t.amount or 0.0) for t in tx_expense_q.all())
+        fin_open_invoices = inv_open_q.all()
         fin_receivables = sum(i.remaining_amount for i in fin_open_invoices)
         fin_overdue_count = sum(1 for i in fin_open_invoices if i.is_overdue)
 
+        # Справочники для выпадающих списков фильтров
+        all_projects_list = Project.query.order_by(Project.code.asc()).all()
+        all_staff_list = User.query.filter_by(is_active_user=True).order_by(User.full_name.asc()).all()
+        departments_list = sorted({u.department for u in all_staff_list if u.department})
+
         return {
             "today": today,
+            "filters": filters,
             "scope": scope,
             "total_tasks": total_tasks,
+            "avg_task_progress": avg_task_progress,
             "active_clients_count": active_clients_count,
             "active_deals_count": active_deals_count,
             "pipeline_amount": pipeline_amount,
+            "weighted_pipeline_amount": weighted_pipeline_amount,
             "won_deals_amount": won_deals_amount,
             "recent_deals": recent_deals,
             "fin_income": fin_income,
@@ -552,27 +730,42 @@ def create_app():
             "upcoming_tasks": upcoming_tasks,
             "workload_labels": workload_labels,
             "workload_active": workload_active,
+            "workload_overdue": workload_overdue,
             "workload_done": workload_done,
-            "staff_count": len(users),
+            "month_labels": month_labels,
+            "monthly_planned": monthly_planned,
+            "monthly_completed": monthly_completed,
+            "funnel_labels": funnel_labels,
+            "funnel_counts": funnel_counts,
+            "funnel_amounts_mln": funnel_amounts_mln,
+            "project_budget_labels": project_budget_labels,
+            "project_budgets_mln": project_budgets_mln,
+            "project_progress_vals": project_progress_vals,
+            "staff_count": len(all_staff_list),
+            "all_projects_list": all_projects_list,
+            "all_staff_list": all_staff_list,
+            "departments_list": departments_list,
         }
 
     @app.route("/")
     @login_required
     def dashboard():
-        scope = request.args.get("scope", "all")
-        ctx = build_dashboard_context(scope)
+        filters = _parse_dashboard_filters(request.args)
+        ctx = build_dashboard_context(filters)
         return render_template("dashboard.html", **ctx)
 
     @app.route("/api/dashboard/summary")
     @login_required
     def api_dashboard_summary():
-        scope = request.args.get("scope", "all")
-        ctx = build_dashboard_context(scope)
+        filters = _parse_dashboard_filters(request.args)
+        ctx = build_dashboard_context(filters)
         done_pct = round((ctx["done_count"] / ctx["total_tasks"]) * 100) if ctx["total_tasks"] > 0 else 0
-        return jsonify({
+        payload = {
             "ok": True,
             "scope": ctx["scope"],
+            "period": filters["period"],
             "total_tasks": ctx["total_tasks"],
+            "avg_task_progress": ctx["avg_task_progress"],
             "new_count": ctx["new_count"],
             "in_progress_count": ctx["in_progress_count"],
             "review_count": ctx["review_count"],
@@ -580,9 +773,24 @@ def create_app():
             "overdue_count": ctx["overdue_count"],
             "done_pct": done_pct,
             "staff_count": ctx["staff_count"],
+            "active_clients_count": ctx["active_clients_count"],
+            "active_deals_count": ctx["active_deals_count"],
+            "pipeline_amount": ctx["pipeline_amount"],
+            "weighted_pipeline_amount": ctx["weighted_pipeline_amount"],
+            "won_deals_amount": ctx["won_deals_amount"],
             "workload_labels": ctx["workload_labels"],
             "workload_active": ctx["workload_active"],
+            "workload_overdue": ctx["workload_overdue"],
             "workload_done": ctx["workload_done"],
+            "month_labels": ctx["month_labels"],
+            "monthly_planned": ctx["monthly_planned"],
+            "monthly_completed": ctx["monthly_completed"],
+            "funnel_labels": ctx["funnel_labels"],
+            "funnel_counts": ctx["funnel_counts"],
+            "funnel_amounts_mln": ctx["funnel_amounts_mln"],
+            "project_budget_labels": ctx["project_budget_labels"],
+            "project_budgets_mln": ctx["project_budgets_mln"],
+            "project_progress_vals": ctx["project_progress_vals"],
             "upcoming_tasks": [
                 {
                     "id": t.id,
@@ -615,7 +823,31 @@ def create_app():
                 }
                 for p in ctx["active_projects"]
             ],
-        })
+            "recent_deals": [
+                {
+                    "id": d.id,
+                    "code": d.code,
+                    "title": d.title,
+                    "object_type": d.object_type,
+                    "area_sqm": d.area_sqm or 0,
+                    "client_id": d.client.id if d.client else None,
+                    "client_name": d.client.name if d.client else "—",
+                    "stage_badge": d.stage_badge,
+                    "stage_label": d.stage_label,
+                    "amount": d.amount or 0,
+                }
+                for d in ctx["recent_deals"]
+            ],
+        }
+        if current_user.can_manage_projects:
+            payload.update({
+                "fin_income": ctx["fin_income"],
+                "fin_expenses": ctx["fin_expenses"],
+                "fin_receivables": ctx["fin_receivables"],
+                "fin_overdue_count": ctx["fin_overdue_count"],
+                "fin_net_margin": ctx["fin_net_margin"],
+            })
+        return jsonify(payload)
 
     # ==================== TASKS (ЕДИНЫЙ РАЗДЕЛ: КАНБАН, СПИСОК, ГАНТ, КАЛЕНДАРЬ) ====================
 
